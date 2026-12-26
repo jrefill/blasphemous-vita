@@ -1,0 +1,33 @@
+# Local toolchains, upstream checkouts, build output, logs
+/.tooling/
+/references/
+/work/
+/crashlogs/
+/packaging/build/
+/packaging/dist/
+__pycache__/
+*.pyc
+*.orig
+
+# Never commit game files, or anything of Unity's or Sony's
+/Blasphemous/
+Blasphemous_Data/
+blasphemous_vita/
+blasphemous-vita-work/
+*.vpk
+*.unity3d
+*.assets
+*.resS
+*.resource
+*.bank
+*.dll
+*.exe
+*.suprx
+*.skprx
+*.pkg
+*.gxp
+*.dxbc
+*.save
+*.save_backup
+TROPHY.TRP
+typetrees/

@@ -1,0 +1,14 @@
+{
+ "format": 1,
+ "name": "blasphemous",
+ "game": {"scripting": "mono", "managed_dir": "Blasphemous_Data/Managed"},
+ "vita": {"title_id": "BLSR00001", "title": "Blasphemous", "data": "ux0:radical-data/blasphemous/Data", "platform": "WindowsPlayer"},
+ "toolchain": {"cecil": "${BLAS_CECIL}"},
+ "assemblies": [
+  {"name": "BlasCompat"}, {"name": "Assembly-CSharp"}, {"name": "Assembly-CSharp-firstpass"}, {"name": "ConditionalExpression"},
+  {"name": "DOTween"}, {"name": "DOTween43"}, {"name": "DOTween46"}, {"name": "DOTween50"}, {"name": "PlayMaker"},
+  {"name": "Rewired_Core"}, {"name": "Rewired_Windows_Lib"}, {"name": "Sirenix.OdinInspector.Attributes"},
+  {"name": "Sirenix.Serialization.Config"}, {"name": "Sirenix.Serialization"}, {"name": "Sirenix.Utilities"},
+  {"name": "TextMeshPro-2017.3-Runtime"}, {"name": "UnityEngine.UI"}, {"name": "UnityEngine.Timeline"}
+ ]
+}

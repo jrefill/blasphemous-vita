@@ -1,0 +1,894 @@
+"""Exports Blasphemous's FMOD Studio 1.10 banks into events.json ONLY (zero-transcode FSB5 path).
+
+Adapted for 1.10 by the Blasphemous Vita port from xob0t/rubinite-radical (MIT, (c) 2026 xob0t) tools/fmod/fmod_rules.py,
+itself adapted from xob0t/rubinite-vita tools/downgrade/fmod_rules.py.
+Unlike rubinite-vita (which extracted WAVs via vgmstream and resampled with numpy), Radical decodes
+FSB5 Vorbis subsounds directly from the shipped .bank files via Radical.Audio.CreateFsb5Clip(bankPath,
+subsoundIndex, stream). This tool reads all 16 .bank files + Master.strings.bank using pure Python stdlib
+and emits only events.json.
+"""
+
+import json
+import os
+import re
+import struct
+import sys
+from collections import Counter
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import fmod_bank as fb  # noqa: E402
+
+SILENT_DB = -60.0
+DEFAULT_STREAM_MIN_SECONDS = 30.0
+# Steam build 26734516 counts: fail fast if a bank update changes structure unexpectedly.
+EXPECTED = {
+    "banks": 16,
+    "events": 966,
+    "snapshots": 11,
+    "parameters": 37,
+    "clips": 1331,
+    "vcas": 3,
+    "subsounds": 1638,
+    "setup_crcs": 4,
+}
+KIND = {"single": 0, "multi": 1, "scatterer": 2, "event": 3, "snapshot": 4, "command": 5}
+DYN_KIND = {fb.DSP_COMPRESSOR: 0, fb.DSP_LIMITER: 1}
+DSP_SFX_REVERB = 19
+DSP_GAIN = 7  # FMOD Studio's Gain effect (the fader DSP)
+# Snapshot properties on a bus beyond volume (0) and pitch (1): a send's level (SNAP_SEND + the send's target bus) and a
+# parameter of the bus's SFX reverb (SNAP_REVERB + FMOD's parameter index, 0..12).
+SNAP_REVERB, SNAP_SEND = 1000, 2000
+# FMOD's SFX Reverb on a 5.1 bus (Rubinite's SFX buses and its rooms' returns are 5.1; the events' own returns are
+# stereo) spreads its output over the six channels, and the stereo output's downmix gives 3.1 dB less than the same
+# reverb on a stereo bus (measured with the game's fmodstudio.dll: the DSP's channel format set to 5.1, 3.0-3.4 dB
+# over decays of 0.95-4.3 s). Radical's reverb is a stereo one, matched to FMOD's on a stereo bus.
+SPEAKERS_51, REVERB_51_DB = 6, -3.1
+REVERB_WET = 2 + 11  # the wet level's place in a reverb's [order, bypass, 13 parameters]
+PROP_USED = (fb.PROP_VOLUME, fb.PROP_PITCH, fb.PROP_INTENSITY, fb.PROP_FADE)
+PAN_PARAMS = {fb.DSP_PAN: (11, 12, 13, 23), fb.DSP_OBJECTPAN: (1, 2, 3, 10)}
+PAN_110_COUNT, PAN_110_BLEND = 22, 17  # FMOD 1.10's pan DSP: 22 parameters, FMOD_DSP_PAN_3D_PAN_BLEND
+
+
+def fmod_guid(raw: bytes):
+    """FMOD.GUID's four ints (Data1..Data4) from a bank GUID (.NET byte order)."""
+    return list(struct.unpack("<4i", raw))
+
+
+def clip_path(bank: str, subsound: fb.Subsound):
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", subsound.name).strip("_.")[:48] or "clip"
+    return f'{re.sub(r"[^A-Za-z0-9]+", "", bank)}/{subsound.index:04d}_{safe}'
+
+
+class Builder:
+    """Converts a parsed FMOD Project into the flat indexed JSON structure read by RubFmod.FmodRuntime."""
+
+    def __init__(self, project: fb.Project, stream_min: float = DEFAULT_STREAM_MIN_SECONDS):
+        self.p = project
+        self.stream_min = stream_min
+        self.clips, self.clip_index = [], {}
+        self.instruments, self.instrument_index = [], {}
+        self.buses, self.bus_index = [], {}
+        self.params, self.param_index = [], {}
+        self.events, self.event_index = [], {}
+        self.snapshots, self.snapshot_index = [], {}
+        self.banks = [b.name for b in project.banks]
+        self.notes = Counter()
+        self._snapshot_cache = {}
+        self._event_buses = None
+        self.sidechain_sources = {}
+        for bus_guid, bus in project.buses.items():
+            for effect_guid in bus.effects:
+                effect = project.effects.get(effect_guid)
+                if effect and effect.kind == "sidechain":
+                    for target_guid in effect.sidechain_targets:
+                        self.sidechain_sources[target_guid] = bus_guid
+        self._bus_dyn_refs = []  # (dyn_dict, sender_bus_guid) resolved after all mixer buses exist
+        # Which bus each mixer effect (sends, reverbs) is on, for snapshots that change them.
+        self.effect_bus = {}
+        for bus_guid, bus in project.buses.items():
+            for effect_guid in bus.effects:
+                self.effect_bus[effect_guid] = bus_guid
+
+    def path(self, guid):
+        return self.p.path(guid)
+
+    def clip(self, waveform_guid):
+        w = self.p.waveforms[waveform_guid]
+        key = (w.bank, w.subsound)
+        if key not in self.clip_index:
+            s = self.p.subsound(w)
+            seconds = s.samples / s.rate if s.rate > 0 else 0.0
+            stream = seconds >= self.stream_min
+            self.clip_index[key] = len(self.clips)
+            self.clips.append({
+                "path": clip_path(w.bank, s),
+                "bank": w.bank,
+                "bankFile": f"{w.bank}.bank",
+                "subsound": s.index,
+                "name": s.name,
+                "samples": s.samples,
+                "rate": s.rate,
+                "channels": s.channels,
+                "stream": stream,
+                "fmodStream": w.stream,
+                "vorbisCrc": s.vorbis_crc,
+            })
+        return self.clip_index[key]
+
+    def parameter(self, guid):
+        if guid not in self.param_index:
+            prm = self.p.parameters[guid]
+            self.param_index[guid] = len(self.params)
+            self.params.append({
+                "name": prm.name,
+                "guid": fmod_guid(guid),
+                "minimum": prm.minimum,
+                "maximum": prm.maximum,
+                "defaultValue": prm.default,
+                "global": prm.is_global,
+                "discrete": bool(prm.flags & fb.PARAM_DISCRETE),
+                "labeled": bool(prm.flags & fb.PARAM_LABELED),
+                "distance": prm.kind == 1,
+                "labels": prm.labels,
+            })
+        return self.param_index[guid]
+
+    def _dynamics_entry(self, effect: fb.Effect, pre_fader: bool, order: int = 0):
+        if effect.dsp == fb.DSP_COMPRESSOR and len(effect.params) >= 7:
+            sc_raw = effect.params[5]
+            use_sc = bool(isinstance(sc_raw, (bytes, bytearray)) and len(sc_raw) >= 4 and struct.unpack_from("<I", sc_raw, 0)[0] != 0)
+            return {
+                "kind": DYN_KIND[fb.DSP_COMPRESSOR],
+                "order": order,
+                "preFader": pre_fader,
+                "bypass": effect.bypass,
+                "threshold": float(effect.params[0]),
+                "ratio": float(effect.params[1]),
+                "attack": float(effect.params[2]),
+                "release": float(effect.params[3]),
+                "makeup": float(effect.params[4]),
+                "ceiling": 0.0,
+                "linked": bool(effect.params[6]),
+                "useSidechain": use_sc,
+                "sidechainBus": -1,
+            }
+        if effect.dsp == fb.DSP_LIMITER and len(effect.params) >= 4:
+            return {
+                "kind": DYN_KIND[fb.DSP_LIMITER],
+                "order": order,
+                "preFader": pre_fader,
+                "bypass": effect.bypass,
+                "threshold": 0.0,
+                "ratio": 0.0,
+                "attack": 0.0,
+                "release": float(effect.params[0]),
+                "makeup": float(effect.params[2]),
+                "ceiling": float(effect.params[1]),
+                "linked": bool(effect.params[3]),
+                "useSidechain": False,
+                "sidechainBus": -1,
+            }
+        return None
+
+    def dynamics_for_bus(self, bus_guid, record_sidechain: bool = False):
+        bus = self.p.buses.get(bus_guid)
+        if bus is None:
+            return []
+        found = []
+        for idx, effect_guid in enumerate(bus.effects):
+            effect = self.p.effects.get(effect_guid)
+            if not effect or effect.kind != "dsp" or effect.dsp not in DYN_KIND:
+                continue
+            entry = self._dynamics_entry(effect, idx < bus.prefader, idx)
+            if entry is None:
+                continue
+            if record_sidechain and entry["useSidechain"] and effect_guid in self.sidechain_sources:
+                self._bus_dyn_refs.append((entry, self.sidechain_sources[effect_guid]))
+            found.append(entry)
+        return found
+
+    def event_owned(self, guid):
+        """Whether a bus is one of an event's own (its master, input or a track), not the mixer's."""
+        if self._event_buses is None:
+            self._event_buses = {g for e in self.p.events.values() for g in (e.master_bus, e.input_bus, *e.tracks)}
+        return guid in self._event_buses
+
+    def bus_gains(self, guid):
+        """(total dB, [(effect index, dB)]) of an event bus's Gain effects (FMOD's fader DSP), bypassed ones left out."""
+        bus = self.p.buses.get(guid)
+        found = []
+        for idx, effect_guid in enumerate(bus.effects if bus else []):
+            effect = self.p.effects.get(effect_guid)
+            if effect and effect.kind == "dsp" and effect.dsp == DSP_GAIN and not effect.bypass and effect.params:
+                if isinstance(effect.params[0], (int, float)):
+                    found.append((idx, float(effect.params[0])))
+        return sum(g for _, g in found), found
+
+    def bus_sends(self, guid, fader_counts: bool):
+        """An event bus's sends to mixer buses: (effect index, target bus, level dB, dB after the send on this bus).
+
+        The dB after the send is the bus's Gain effects after it, and its fader when the send comes before the fader
+        (and the fader is in the placement's level: not when automation sets it)."""
+        bus = self.p.buses.get(guid)
+        if bus is None:
+            return []
+        _, gains = self.bus_gains(guid)
+        found = []
+        for idx, effect_guid in enumerate(bus.effects):
+            effect = self.p.effects.get(effect_guid)
+            if not effect or effect.kind != "send":
+                continue
+            if effect.bypass or effect.send_to not in self.p.buses:
+                self.notes["event send left out (no target bus, or bypassed)"] += 1
+                continue
+            if self.event_owned(self.p.buses[effect.send_to].parent):
+                # A return track inside the event (7 events, EyesTree's mostly): not a mixer bus to share.
+                self.notes["event send to the event's own return track left out"] += 1
+                continue
+            after = sum(g for i, g in gains if i > idx)
+            if idx < bus.prefader and fader_counts:
+                after += bus.volume
+            found.append((idx, effect.send_to, float(effect.level), after))
+        return found
+
+    def reverb_offset(self, bus_guid):
+        """dB to add to the wet level of an SFX reverb on this bus (see REVERB_51_DB)."""
+        bus = self.p.buses.get(bus_guid)
+        return REVERB_51_DB if bus is not None and bus.channels == SPEAKERS_51 else 0.0
+
+    def mixer_bus(self, guid):
+        if guid in self.bus_index:
+            return self.bus_index[guid]
+        bus = self.p.buses[guid]
+        parent = self.mixer_bus(bus.parent) if bus.parent != fb.ZERO and bus.parent in self.p.buses else -1
+        reverbs, sends = [], []
+        for idx, effect_guid in enumerate(bus.effects):
+            effect = self.p.effects.get(effect_guid)
+            if effect and effect.kind == "dsp" and effect.dsp == DSP_SFX_REVERB and len(effect.params) >= 13:
+                # [order, bypass, FMOD's 13 SFX reverb parameters in their order]
+                reverbs += [float(idx), 1.0 if effect.bypass else 0.0, *(float(v) for v in effect.params[:13])]
+                reverbs[-15 + REVERB_WET] += self.reverb_offset(guid)
+            elif effect and effect.kind == "dsp" and effect.dsp not in (fb.DSP_PAN, fb.DSP_OBJECTPAN, DSP_GAIN, fb.DSP_COMPRESSOR, fb.DSP_LIMITER):
+                self.notes[f"mixer effect left out: {fb.DSP_NAMES.get(effect.dsp, effect.dsp)}"] += 1
+            elif effect and effect.kind == "send":
+                if effect.send_to in self.p.buses and not effect.bypass:
+                    sends.append((idx, effect.send_to, float(effect.level)))
+                else:
+                    self.notes["mixer send left out (no target bus, or bypassed)"] += 1
+        dynamics = self.dynamics_for_bus(guid, record_sidechain=True)
+        self.bus_index[guid] = len(self.buses)
+        entry = {
+            "path": self.path(guid),
+            "guid": fmod_guid(guid),
+            "parent": parent,
+            "volume": bus.volume,
+            # How many of its effects come before its fader (FMOD's pre-fader effects and sends).
+            "fader": bus.prefader,
+            "dynamics": dynamics,
+            "reverbs": reverbs,
+            "sends": [],
+            "sidechainSender": False,
+        }
+        self.buses.append(entry)
+        # [order, target bus, level dB] per send; the targets (return buses) after this bus has its index.
+        for idx, target, level in sends:
+            entry["sends"] += [float(idx), float(self.mixer_bus(target)), level]
+        return self.bus_index[guid]
+
+    def prop(self, owner, index):
+        return self.p.props.get(owner, {}).get(index)
+
+    def value_map(self, owner, index):
+        prop = self.prop(owner, index)
+        return self.p.maps.get(prop.map) if prop else None
+
+    def modulators(self, owner, index):
+        prop = self.prop(owner, index)
+        return [self.p.modulators[g] for g in (prop.modulators if prop else []) if g in self.p.modulators]
+
+    def randomness(self, owner, index):
+        return sum(m.values.get("amount", 0.0) for m in self.modulators(owner, index) if m.kind == fb.MOD_RANDOM)
+
+    def envelope(self, owner):
+        for m in self.modulators(owner, fb.PROP_VOLUME):
+            if m.kind == fb.MOD_AHDSR and m.values:
+                return m.values["attack"] / 1000.0, m.values["release"] / 1000.0
+        return 0.0, 0.0
+
+    def has_volume_automation(self, owner):
+        prop = self.prop(owner, fb.PROP_VOLUME)
+        return bool(prop and prop.controllers)
+
+    def note_unread_modulators(self, owner):
+        for prop in self.p.props.get(owner, {}).values():
+            for g in prop.modulators:
+                m = self.p.modulators.get(g)
+                if m and m.kind not in (fb.MOD_AHDSR, fb.MOD_RANDOM):
+                    self.notes[f"modulator kind {m.kind} left out"] += 1
+
+    def instrument(self, guid):
+        if guid in self.instrument_index:
+            return self.instrument_index[guid]
+        inst = self.p.instruments[guid]
+        kind = inst.kind
+        target = self.p.events.get(inst.event) if kind == "event" else None
+        if target is not None and target.snapshot != fb.ZERO:
+            kind = "snapshot"
+        attack, release = self.envelope(guid)
+        self.note_unread_modulators(guid)
+        entry = {
+            "kind": KIND[kind],
+            "clip": -1,
+            "children": [],
+            "weights": [],
+            "shuffle": inst.playlist_mode != 1,
+            "loopCount": inst.loop_count,
+            "volume": inst.volume,
+            "pitch": inst.pitch,
+            "volumeRandom": self.randomness(guid, fb.PROP_VOLUME),
+            "pitchRandom": self.randomness(guid, fb.PROP_PITCH),
+            "startOffset": inst.start_offset,
+            "startOffsetRandom": self.randomness(guid, fb.PROP_START_OFFSET),
+            "trim": inst.trim,
+            "attack": attack,
+            "release": release,
+            "probability": inst.probability,
+            "delayMin": inst.delay[0] / 1000.0,
+            "delayMax": inst.delay[1] / 1000.0,
+            "maxVoices": inst.max_voices if 0 < inst.max_voices < 0x7FFFFFFF else 0,
+            "event": -1,
+            "snapshot": -1,
+            "intensity": inst.intensity,
+            "intervalMin": 0.0,
+            "intervalMax": 0.0,
+            "spawnRate": 100.0,
+            "spawnCount": 0,
+        }
+        index = len(self.instruments)
+        self.instrument_index[guid] = index
+        self.instruments.append(entry)
+        if kind == "single":
+            entry["clip"] = self.clip(inst.waveform)
+        elif kind in ("multi", "scatterer"):
+            entry["children"] = [self.instrument(child) for child, _ in inst.playlist]
+            entry["weights"] = [weight for _, weight in inst.playlist]
+            if kind == "scatterer":
+                entry["intervalMin"] = inst.scatter["interval_min"]
+                entry["intervalMax"] = inst.scatter["interval_max"]
+                entry["spawnRate"] = inst.scatter["spawn_rate"]
+                entry["spawnCount"] = inst.scatter["count"]
+        elif kind == "event":
+            entry["event"] = self.event(inst.event)
+        elif kind == "snapshot":
+            entry["snapshot"] = self.snapshot(target)
+        elif kind == "command":
+            self.notes["command instrument left out"] += 1
+        return index
+
+    def silent(self, guid):
+        inst = self.p.instruments[guid]
+        return inst.kind in ("single", "multi") and inst.volume <= SILENT_DB and not self.has_volume_automation(guid)
+
+    def contains_snapshot(self, event_guid, visiting=None):
+        if event_guid in self._snapshot_cache:
+            return self._snapshot_cache[event_guid]
+        if visiting is None:
+            visiting = set()
+        if event_guid in visiting:
+            return False
+        ev = self.p.events.get(event_guid)
+        if ev is None:
+            return False
+        if ev.snapshot != fb.ZERO:
+            self._snapshot_cache[event_guid] = True
+            return True
+        visiting.add(event_guid)
+        try:
+            tl = self.p.timelines.get(ev.timeline)
+            inst_guids = [pl.instrument for pl in (tl.placements if tl else [])]
+            for lg in ev.layouts:
+                lo = self.p.layouts.get(lg)
+                if lo:
+                    inst_guids.extend(lo.instruments)
+            seen_insts = set()
+            stack = list(inst_guids)
+            while stack:
+                ig = stack.pop()
+                if ig in seen_insts:
+                    continue
+                seen_insts.add(ig)
+                sub = self.p.instruments.get(ig)
+                if sub is None:
+                    continue
+                if sub.kind == "event":
+                    if self.contains_snapshot(sub.event, visiting):
+                        self._snapshot_cache[event_guid] = True
+                        return True
+                elif sub.playlist:
+                    for child_guid, _ in sub.playlist:
+                        stack.append(child_guid)
+            if len(visiting) == 1:
+                self._snapshot_cache[event_guid] = False
+            return False
+        finally:
+            visiting.discard(event_guid)
+
+    def chain(self, guid, stop):
+        found = []
+        while guid not in (stop, fb.ZERO) and len(found) < 16:
+            bus = self.p.buses.get(guid)
+            if bus is None or bus.kind != "GBSB":
+                break
+            found.append(guid)
+            guid = bus.parent
+        return found
+
+    def conditions(self, condition: fb.Condition, slots):
+        params, lows, highs, stopping = [], [], [], False
+        for op in condition.ops:
+            if op[0] == "parameter":
+                if op[1] not in slots:
+                    self.notes["condition on a parameter the event lacks"] += 1
+                    continue
+                params.append(slots[op[1]])
+                lows.append(op[3])
+                highs.append(op[4])
+            elif op[0] == "unknown" and op[1] & 0xFF == fb.OP_UNKNOWN_3:
+                stopping = True
+        return params, lows, highs, stopping
+
+    def event(self, guid):
+        if guid in self.event_index:
+            return self.event_index[guid]
+        e = self.p.events[guid]
+        index = len(self.events)
+        self.event_index[guid] = index
+        entry = {"path": self.path(guid), "guid": fmod_guid(guid)}
+        self.events.append(entry)
+        entry.update(self.event_body(e))
+        return index
+
+    def event_body(self, e: fb.Event):
+        p = self.p
+        timeline = p.timelines.get(e.timeline)
+        master, input_bus = p.buses.get(e.master_bus), p.buses.get(e.input_bus)
+        layouts = [p.layouts[g] for g in e.layouts if g in p.layouts]
+        slots = {}
+        for layout in layouts:
+            if layout.parameter in p.parameters:
+                slots.setdefault(layout.parameter, len(slots))
+        param_guids = list(slots)
+        params = [self.parameter(g) for g in param_guids]
+
+        pan = next(
+            (p.effects[g] for g in (master.effects if master else []) if g in p.effects and p.effects[g].dsp in PAN_PARAMS),
+            None,
+        )
+        rolloff, min_distance, max_distance = 0, e.min_distance, e.max_distance
+        if pan is not None and pan.dsp == fb.DSP_PAN and len(pan.params) == PAN_110_COUNT:
+            # 1.10's spatializer has no distance override: its own min/max are the event's. A 3D pan blend of 0
+            # makes it a 2D panner (no attenuation): Blasphemous pans most sounds itself with a "Panning" parameter.
+            if not pan.params[PAN_110_BLEND]:
+                pan = None
+            else:
+                rolloff, min_distance, max_distance = int(pan.params[11] or 0), pan.params[12], pan.params[13]
+        elif pan is not None and len(pan.params) > max(PAN_PARAMS[pan.dsp]):
+            r, lo, hi, override = PAN_PARAMS[pan.dsp]
+            rolloff = int(pan.params[r] or 0)
+            if pan.params[override]:
+                min_distance, max_distance = pan.params[lo], pan.params[hi]
+
+        for bus_guid in [e.master_bus, *e.tracks]:
+            bus = p.buses.get(bus_guid)
+            for effect_guid in bus.effects if bus else []:
+                effect = p.effects.get(effect_guid)
+                if effect and effect.kind == "dsp" and effect.dsp not in (*PAN_PARAMS, DSP_GAIN, fb.DSP_COMPRESSOR, fb.DSP_LIMITER):
+                    self.notes[f"event effect left out: {fb.DSP_NAMES.get(effect.dsp, effect.dsp)}"] += 1
+            self.note_unread_modulators(bus_guid)
+
+        event_dynamics = self.dynamics_for_bus(e.master_bus)
+        # Per-track buses an instance plays a placement through: a track's compressors or limiters, and the sends on
+        # the placement's tracks (keyed by both, so placements that share them share the bus).
+        track_dynamics, track_dyn_index = [], {}
+
+        def track_bus(dyn_track, sends):
+            key = (dyn_track, tuple(sends))
+            if key not in track_dyn_index:
+                track_dyn_index[key] = len(track_dynamics)
+                track_dynamics.append({
+                    "dynamics": self.dynamics_for_bus(dyn_track) if dyn_track is not None else [],
+                    "sends": list(sends),
+                })
+            return track_dyn_index[key]
+
+        attack, release = self.envelope(e.master_bus)
+        ctrl_sources = [(c, -1) for c in (timeline.controllers if timeline else [])]
+        ctrl_sources += [
+            (c, slots[layout.parameter])
+            for layout in layouts
+            if layout.parameter in slots
+            for c in layout.controllers
+        ]
+        # In FMOD Studio, a PROP_VOLUME automation curve gives the absolute dB of its target fader rather than an
+        # offset on top of the target's static volume. Exclude any volume-automated target's static volume so
+        # FmodInstance (which sums static volume + curve value) does not double-count it.
+        automated_vol_targets = set()
+        for controller_guid, _ in ctrl_sources:
+            controller = p.controllers.get(controller_guid)
+            if controller is not None and controller.prop == fb.PROP_VOLUME and controller.curve in p.curves:
+                automated_vol_targets.add(controller.target)
+
+        placements, controllers_for = [], {}
+        sources = [
+            (pl.instrument, pl.start, pl.length, pl.asynchronous, None)
+            for pl in (timeline.placements if timeline else [])
+        ]
+        sources.extend(
+            (g, 0, 0, True, (layout.parameter, *span))
+            for layout in layouts
+            for g, span in zip(layout.instruments, layout.ranges, strict=True)
+        )
+
+        for inst_guid, start, length, asynchronous, place in sources:
+            sheet = place is not None
+            inst = p.instruments.get(inst_guid)
+            if inst is None:
+                continue
+            if inst.kind == "command":
+                self.notes["command instrument left out"] += 1
+                continue
+            if self.silent(inst_guid):
+                self.notes["silent instrument left out"] += 1
+                continue
+            tracks = self.chain(inst.bus, e.master_bus)
+            track_db = sum(p.buses[t].volume for t in tracks if t not in automated_vol_targets)
+            track_db += sum(self.bus_gains(t)[0] for t in tracks)
+            if inst_guid in automated_vol_targets:
+                track_db -= inst.volume
+            if (
+                (inst.kind in ("single", "multi") or (inst.kind == "event" and not self.contains_snapshot(inst.event)))
+                and track_db + inst.volume <= SILENT_DB
+                and not any(self.has_volume_automation(g) for g in [inst_guid, *tracks, e.master_bus, e.input_bus])
+            ):
+                self.notes["instrument on a muted track left out"] += 1
+                continue
+            dyn_track = next((t for t in tracks if self.dynamics_for_bus(t)), None)
+            # The tracks' sends, each as [target mixer bus, level dB relative to the placement's own level]: the
+            # placement's level (its tracks' faders and Gain effects) less what comes after the send on its way out.
+            sends = []
+            for k, t in enumerate(tracks):
+                for _, target, level_db, after_db in self.bus_sends(t, t not in automated_vol_targets):
+                    after_db += sum(
+                        (p.buses[u].volume if u not in automated_vol_targets else 0.0) + self.bus_gains(u)[0]
+                        for u in tracks[k + 1:]
+                    )
+                    sends += [self.mixer_bus(target), level_db - after_db]
+            track_dyn = track_bus(dyn_track, sends) if dyn_track is not None or sends else -1
+            cparams, lows, highs, _ = self.conditions(inst.trigger, slots)
+            if sheet:
+                # A sheet's instrument plays while the parameter is in its range. The slack keeps 1.9 + 0.1 at 2.
+                parameter, low, high = place
+                if parameter in slots:
+                    cparams, lows, highs = [*cparams, slots[parameter]], [*lows, low - 1e-4], [*highs, high + 1e-4]
+                else:
+                    self.notes["sheet on a parameter the event lacks"] += 1
+            placements.append({
+                "instrument": self.instrument(inst_guid),
+                "start": start,
+                "length": length,
+                "async": asynchronous or sheet,
+                "sheet": sheet,
+                "volume": track_db,
+                "trackDynamics": track_dyn,
+                "automation": [],
+                "parameters": cparams,
+                "minimum": lows,
+                "maximum": highs,
+            })
+            controllers_for[len(placements) - 1] = {inst_guid, *tracks, e.master_bus, e.input_bus}
+
+        markers, marker_at = [], {}
+        for m in timeline.markers if timeline else []:
+            marker_at[m.guid] = m.position
+            if m.name:
+                markers.append({"name": m.name, "position": m.position})
+
+        transitions = []
+        for t in timeline.transitions if timeline else []:
+            if t.destination not in marker_at:
+                self.notes["transition to no marker left out"] += 1
+                continue
+            cparams, lows, highs, stopping = self.conditions(t.condition, slots)
+            unit, count = t.quantization
+            transitions.append({
+                "start": t.start,
+                "end": t.end,
+                "destination": marker_at[t.destination],
+                "parameters": cparams,
+                "minimum": lows,
+                "maximum": highs,
+                "stopping": stopping,
+                "quantization": unit,
+                "quantizationCount": count,
+                "chance": t.chance,
+                "fadeOut": t.timeline.fade_out if t.timeline else 0,
+                "fadeIn": t.timeline.fade_in if t.timeline else 0,
+            })
+            if t.timeline and t.timeline.placements:
+                self.notes["transition timeline instruments left out"] += 1
+
+        automation = []
+        for controller_guid, slot in ctrl_sources:
+            controller = p.controllers.get(controller_guid)
+            curve = p.curves.get(controller.curve) if controller else None
+            if controller is None or curve is None:
+                continue
+            if controller.prop not in PROP_USED:
+                self.notes[f"automation of property {controller.prop} left out"] += 1
+                continue
+            points = fb.curve_points(curve, slot < 0)
+            value_map = self.value_map(controller.target, controller.prop)
+            xs, ys, steps = mapped_curve(points, value_map)
+            if len(xs) > len(points):
+                self.notes["automation segments split at their property map's corners"] += 1
+            if controller.prop == fb.PROP_INTENSITY:
+                ys = [y / 100.0 if value_map and max(abs(v) for v in ys) > 1.5 else y for y in ys]
+            a = len(automation)
+            automation.append({"property": controller.prop, "parameter": slot, "x": xs, "y": ys, "step": steps})
+            hit = False
+            for i, targets in controllers_for.items():
+                if controller.target in targets:
+                    placements[i]["automation"].append(a)
+                    hit = True
+            if not hit:
+                self.notes["automation of an object no instrument plays through"] += 1
+
+        tempos = [
+            {"position": t.position, "bpm": t.bpm, "upper": t.upper, "lower": t.lower}
+            for t in (timeline.tempos if timeline else [])
+        ]
+        length = max(
+            [pl["start"] + pl["length"] for pl in placements]
+            + [m.position + m.length for m in (timeline.markers if timeline else [])]
+            + [t["end"] for t in transitions]
+            + [0]
+        )
+        loops = any(t["destination"] <= t["start"] and not t["parameters"] and not t["stopping"] for t in transitions)
+        loops |= any(self.instruments[pl["instrument"]]["loopCount"] != 0 for pl in placements)
+        loops |= any(self.instruments[pl["instrument"]]["kind"] in (2, 4) for pl in placements)
+        loops |= any(
+            self.instruments[pl["instrument"]]["kind"] == 3
+            and not self.events[self.instruments[pl["instrument"]]["event"]].get("oneshot", True)
+            for pl in placements
+        )
+
+        master_vol = 0.0 if e.master_bus in automated_vol_targets else (master.volume if master else 0.0)
+        input_vol = 0.0 if e.input_bus in automated_vol_targets else (input_bus.volume if input_bus else 0.0)
+        master_gain, _ = self.bus_gains(e.master_bus)
+        # The master track's sends, relative to the instance's level (master and input faders, the master's Gain
+        # effects): less what comes after the send.
+        master_sends = []
+        for _, target, level_db, after_db in self.bus_sends(e.master_bus, e.master_bus not in automated_vol_targets):
+            master_sends += [self.mixer_bus(target), level_db - after_db - input_vol]
+        return {
+            "banks": [self.banks.index(b) for b in e.banks],
+            "bus": self.mixer_bus(p.buses[e.input_bus].parent) if input_bus and input_bus.parent in p.buses else -1,
+            "volume": master_vol + input_vol + master_gain,
+            "pitch": master.pitch if master else 0.0,
+            "volumeRandom": self.randomness(e.master_bus, fb.PROP_VOLUME),
+            "pitchRandom": self.randomness(e.master_bus, fb.PROP_PITCH),
+            "attack": attack,
+            "release": release,
+            "is3D": pan is not None,
+            "rolloff": rolloff,
+            "minDistance": min_distance,
+            "maxDistance": max_distance,
+            "maxInstances": e.max_instances if 0 < e.max_instances < 0x7FFFFFFF else 0,
+            "cooldown": e.cooldown,
+            "priority": e.priority,
+            "oneshot": not loops,
+            "length": length,
+            "snapshot": -1,
+            "parameters": params,
+            "placements": placements,
+            "markers": markers,
+            "transitions": transitions,
+            "tempos": tempos,
+            "automation": automation,
+            "dynamics": event_dynamics,
+            "sends": master_sends,
+            "trackDynamics": track_dynamics,
+        }
+
+    def snapshot(self, event: fb.Event):
+        if event.snapshot in self.snapshot_index:
+            return self.snapshot_index[event.snapshot]
+        snap = self.p.snapshots[event.snapshot]
+        buses, props, values = [], [], []
+        for target, prop, value, _ in snap.entries:
+            effect = self.p.effects.get(target)
+            owner = self.effect_bus.get(target)
+            if target in self.p.buses and prop in (fb.PROP_VOLUME, fb.PROP_PITCH):
+                buses.append(self.mixer_bus(target))
+                props.append(prop)
+                values.append(value)
+            elif effect and owner and effect.kind == "send" and prop == fb.PROP_VOLUME and effect.send_to in self.p.buses:
+                # A send's level, on the bus the send is on.
+                buses.append(self.mixer_bus(owner))
+                props.append(SNAP_SEND + self.mixer_bus(effect.send_to))
+                values.append(value)
+            elif effect and owner and effect.kind == "dsp" and effect.dsp == DSP_SFX_REVERB and 0 <= prop - fb.PROP_EFFECT < 13:
+                buses.append(self.mixer_bus(owner))
+                props.append(SNAP_REVERB + prop - fb.PROP_EFFECT)
+                values.append(value + (self.reverb_offset(owner) if prop - fb.PROP_EFFECT == 11 else 0.0))
+            else:
+                self.notes["snapshot entry on another effect left out"] += 1
+        index = len(self.snapshots)
+        self.snapshot_index[event.snapshot] = index
+        self.snapshots.append({
+            "path": self.path(event.guid),
+            "priority": snap.priority,
+            "intensity": snap.intensity / 100.0,
+            "buses": buses,
+            "properties": props,
+            "values": values,
+        })
+        return index
+
+    def build(self):
+        p = self.p
+        for guid, path in sorted(p.strings.items(), key=lambda kv: kv[1]):
+            if path.startswith("bus:/") and guid in p.buses:
+                self.mixer_bus(guid)
+        for dyn_entry, sender_guid in self._bus_dyn_refs:
+            if sender_guid in self.p.buses:
+                sender_idx = self.mixer_bus(sender_guid)
+                dyn_entry["sidechainBus"] = sender_idx
+                if not dyn_entry["bypass"]:
+                    self.buses[sender_idx]["sidechainSender"] = True
+        for guid, path in sorted(p.strings.items(), key=lambda kv: kv[1]):
+            if guid in p.events and path.startswith(("event:/", "snapshot:/")):
+                index = self.event(guid)
+                if p.events[guid].snapshot != fb.ZERO:
+                    self.events[index]["snapshot"] = self.snapshot(p.events[guid])
+        for guid in p.parameters:
+            self.parameter(guid)
+        vcas = [
+            {
+                "path": self.path(v.guid),
+                "guid": fmod_guid(v.guid),
+                "volume": v.volume,
+                "buses": [self.mixer_bus(b) for b in v.buses if b in p.buses],
+            }
+            for v in p.vcas.values()
+        ]
+        return {
+            "banks": self.banks,
+            "events": self.events,
+            "snapshots": self.snapshots,
+            "buses": self.buses,
+            "vcas": vcas,
+            "parameters": self.params,
+            "instruments": self.instruments,
+            "clips": self.clips,
+        }
+
+
+def mapped_curve(points, value_map):
+    if not value_map:
+        return [p[0] for p in points], [p[1] for p in points], [p[3] == 3 for p in points]
+    corners = [x for x, _ in value_map]
+    xs, ys, steps = [], [], []
+    for i, (x, raw, _, kind) in enumerate(points):
+        xs.append(x)
+        ys.append(fb.map_value(value_map, raw))
+        steps.append(kind == 3)
+        if kind == 3 or i + 1 == len(points):
+            continue
+        x1, raw1 = points[i + 1][0], points[i + 1][1]
+        if x1 <= x or raw1 == raw:
+            continue
+        lo, hi = min(raw, raw1), max(raw, raw1)
+        inner = sorted((c for c in corners if lo < c < hi), reverse=raw1 < raw)
+        for c in inner:
+            xs.append(x + (x1 - x) * (c - raw) / (raw1 - raw))
+            ys.append(fb.map_value(value_map, c))
+            steps.append(False)
+    return xs, ys, steps
+
+
+def _expect(actual, expected, what):
+    if actual != expected:
+        raise ValueError(f"{what}: got {actual}, expected {expected}")
+
+
+def export_events(banks_dir: Path, stream_min: float | None = None, verify_counts: bool = True):
+    """Parse all .bank files in banks_dir and return (data_dict, notes_counter, project)."""
+    if stream_min is None:
+        stream_min = float(os.environ.get("RUB_FMOD_STREAM_MIN") or DEFAULT_STREAM_MIN_SECONDS)
+    project = fb.Project.from_folder(Path(banks_dir))
+    for name, expected_map in (("volume", fb.VOLUME_MAP),):  # Blasphemous automates no pitch
+        if not any(
+            len(m) == len(expected_map)
+            and all(abs(a - c) + abs(b - d) < 1e-3 for (a, b), (c, d) in zip(m, expected_map, strict=True))
+            for m in project.maps.values()
+        ):
+            raise ValueError(f"No {name} map matching fmod_bank.{name.upper()}_MAP in banks")
+
+    builder = Builder(project, stream_min=stream_min)
+    data = builder.build()
+
+    if verify_counts:
+        named = [e for e in data["events"] if e["path"].startswith("event:/")]
+        _expect(len(project.banks), EXPECTED["banks"], "FMOD banks read")
+        _expect(project.total_subsounds(), EXPECTED["subsounds"], "FSB5 subsounds read")
+        _expect(len(project.vorbis_setup_crcs()), EXPECTED["setup_crcs"], "FSB5 Vorbis setup CRCs")
+        _expect(len(named), EXPECTED["events"], "FMOD events read")
+        _expect(len(data["snapshots"]), EXPECTED["snapshots"], "FMOD snapshots read")
+        _expect(len(data["parameters"]), EXPECTED["parameters"], "FMOD parameters read")
+        _expect(len(data["clips"]), EXPECTED["clips"], "FMOD clips played by events")
+        _expect(len(data["vcas"]), EXPECTED["vcas"], "FMOD VCAs read")
+
+    return data, builder.notes, project
+
+
+def write_events_json(banks_dir: Path, out_path: Path, indent: int | None = None, stream_min: float | None = None):
+    """Export events.json only (no WAV decoding) to out_path and return (data, notes, project)."""
+    data, notes, project = export_events(banks_dir, stream_min=stream_min)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if indent is None:
+        text = json.dumps(data, separators=(",", ":"), sort_keys=True)
+    else:
+        text = json.dumps(data, indent=indent, sort_keys=True) + "\n"
+    out_path.write_text(text, encoding="utf-8", newline="\n")
+    return data, notes, project
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Export Rubinite FMOD Studio banks to events.json (zero-transcode FSB5).")
+    parser.add_argument("--banks", type=Path, help="StreamingAssets folder containing .bank files")
+    parser.add_argument("--game", type=Path, help="Rubinite install folder (uses Rubinite_Data/StreamingAssets)")
+    parser.add_argument("--out", "--json", dest="out", type=Path, help="Write events.json to this path (default: <repo>/work/fmod/events.json)")
+    parser.add_argument("--no-write", action="store_true", help="Inspect banks and print stats without writing events.json")
+    parser.add_argument("--indent", type=int, default=None, help="Pretty-print JSON with this indent (default compact)")
+    parser.add_argument("--stream-min", type=float, default=None, help="Stream threshold in seconds (default 30)")
+    args = parser.parse_args()
+
+    banks_dir = args.banks
+    if banks_dir is None:
+        if args.game is not None:
+            banks_dir = args.game / "Rubinite_Data" / "StreamingAssets"
+        else:
+            sys.path.insert(0, str(HERE.parents[1] / "scripts"))
+            import locate  # noqa: E402
+            banks_dir = locate.default_game() / "Rubinite_Data" / "StreamingAssets"
+
+    out_path = None if args.no_write else (args.out or (HERE.parents[1] / "work" / "fmod" / "events.json"))
+    if out_path is not None:
+        data, notes, project = write_events_json(banks_dir, out_path, indent=args.indent, stream_min=args.stream_min)
+    else:
+        data, notes, project = export_events(banks_dir, stream_min=args.stream_min)
+
+    events = [e for e in data["events"] if e["path"].startswith("event:/")]
+    streamed = sum(1 for c in data["clips"] if c["stream"])
+    crcs = project.vorbis_setup_crcs()
+    print(
+        f"{len(project.banks)} banks, {project.total_subsounds()} FSB5 subsounds ({len(crcs)} setup CRCs), "
+        f"{len(events)} events, {len(data['snapshots'])} snapshots, {len(data['buses'])} buses, "
+        f"{len(data['vcas'])} VCAs, {len(data['parameters'])} parameters, {len(data['instruments'])} instruments, "
+        f"{len(data['clips'])} clips ({streamed} streamed)"
+    )
+    if out_path is not None:
+        print(f"wrote {out_path} ({out_path.stat().st_size // 1024} KB)")
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    main()

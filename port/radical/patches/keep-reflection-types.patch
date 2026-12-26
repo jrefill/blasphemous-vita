@@ -1,0 +1,30 @@
+diff --git a/tools/dn2cpp-radical/RadicalBackend.cs b/tools/dn2cpp-radical/RadicalBackend.cs
+index 9a8fc09c..4446030c 100644
+--- a/tools/dn2cpp-radical/RadicalBackend.cs
++++ b/tools/dn2cpp-radical/RadicalBackend.cs
+@@ -417,12 +417,25 @@ internal sealed class RadicalBackend : IEmitBackend
+         return false;
+     }
+ 
++    private static readonly HashSet<string> s_keepReflectionTypes = new(
++        (Environment.GetEnvironmentVariable("RADICAL_KEEP_REFLECTION_TYPES") ?? "")
++            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
++        StringComparer.Ordinal);
++
+     public bool KeepReflectionMetadata(ClassInfo cls)
+     {
+         if (IsOpenGenericClass(cls) || IsStrippedUiToolkitClass(cls)) return false;
+         string asmName = cls.Module.AssemblyName ?? "";
++        // RADICAL_KEEP_REFLECTION_TYPES: engine classes a game reaches by name from its data (PlayMaker's
++        // SetProperty/GetProperty name a component type and a member), comma-separated full names. List the base
++        // classes too where an inherited member is used (SpriteRenderer.enabled is Renderer's).
++        if (s_keepReflectionTypes.Contains(cls.FullName)) return true;
+         if (RadicalCallIntrinsics.IsCoreLibOrBcl(asmName) || IsCoreUnityEngineModule(asmName))
+             return false;
++        // A game whose serializers read its classes by reflection (PlayMaker's actions, NodeCanvas's graphs through
++        // FullSerializer, Odin) names them only in its data, so RADICAL_KEEP_APP_REFLECTION=1 keeps every class of its own
++        // assemblies; the trim then takes the engine's and the BCL's only.
++        if (Environment.GetEnvironmentVariable("RADICAL_KEEP_APP_REFLECTION") == "1") return true;
+         return InheritsFrom(cls, "UnityEngine.Object");
+     }
+ 

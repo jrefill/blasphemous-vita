@@ -1,0 +1,412 @@
+{
+ "_doc": "Blasphemous 2017.4 -> 6000.3. Assembly names are kept: PlayMaker and Rewired look types up by them.",
+ "inputs": [
+  "Assembly-CSharp",
+  "Assembly-CSharp-firstpass",
+  "ConditionalExpression",
+  "DOTween",
+  "DOTween43",
+  "DOTween46",
+  "DOTween50",
+  "PlayMaker",
+  "Rewired_Core",
+  "Rewired_Windows_Lib",
+  "Sirenix.OdinInspector.Attributes",
+  "Sirenix.Serialization.Config",
+  "Sirenix.Serialization",
+  "Sirenix.Utilities",
+  "TextMeshPro-2017.3-Runtime",
+  "UnityEngine.UI",
+  "UnityEngine.Timeline"
+ ],
+ "types": [
+  {
+   "from": "UnityEngine.GUIText",
+   "to": "BlasCompat.GUIText"
+  },
+  {
+   "from": "UnityEngine.GUITexture",
+   "to": "BlasCompat.GUITexture"
+  },
+  {
+   "from": "UnityEngine.GUIElement",
+   "to": "BlasCompat.GUIElement"
+  },
+  {
+   "from": "UnityEngine.MovieTexture",
+   "to": "BlasCompat.MovieTexture"
+  },
+  {
+   "from": "UnityEngine.ProceduralMaterial",
+   "to": "BlasCompat.ProceduralMaterial"
+  },
+  {
+   "from": "UnityEngine.BitStream",
+   "to": "BlasCompat.BitStream"
+  },
+  {
+   "from": "UnityEngine.RPC",
+   "to": "BlasCompat.RPC"
+  },
+  {
+   "from": "UnityEngine.NetworkPlayer",
+   "to": "BlasCompat.NetworkPlayer"
+  },
+  {
+   "from": "UnityEngine.NetworkMessageInfo",
+   "to": "BlasCompat.NetworkMessageInfo"
+  },
+  {
+   "from": "UnityEngine.MasterServerEvent",
+   "to": "BlasCompat.MasterServerEvent"
+  },
+  {
+   "from": "UnityEngine.NetworkDisconnection",
+   "to": "BlasCompat.NetworkDisconnection"
+  },
+  {
+   "from": "UnityEngine.NetworkConnectionError",
+   "to": "BlasCompat.NetworkConnectionError"
+  },
+  {
+   "from": "UnityEngine.PhysicMaterial",
+   "to": "UnityEngine.PhysicsMaterial"
+  },
+  {
+   "from": "UnityEngine.Playables.DataStreamType",
+   "to": "BlasCompat.StreamType"
+  },
+  {
+   "from": "UnityEngine.Networking.NetworkBehaviour",
+   "to": "BlasCompat.NetworkBehaviour"
+  }
+ ],
+ "members": [
+  {
+   "from": "UnityEngine.CanvasRenderer::AddUIVertexStream(System.Collections.Generic.List`1<UnityEngine.UIVertex>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Color32>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Vector4>)",
+   "to": "BlasCompat.Ugui2017::AddUIVertexStream(System.Collections.Generic.List`1<UnityEngine.UIVertex>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Color32>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Vector4>)"
+  },
+  {
+   "from": "UnityEngine.CanvasRenderer::CreateUIVertexStream(System.Collections.Generic.List`1<UnityEngine.UIVertex>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Color32>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Vector4>,System.Collections.Generic.List`1<System.Int32>)",
+   "to": "BlasCompat.Ugui2017::CreateUIVertexStream(System.Collections.Generic.List`1<UnityEngine.UIVertex>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Color32>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Vector4>,System.Collections.Generic.List`1<System.Int32>)"
+  },
+  {
+   "from": "UnityEngine.CanvasRenderer::SplitUIVertexStreams(System.Collections.Generic.List`1<UnityEngine.UIVertex>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Color32>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Vector4>,System.Collections.Generic.List`1<System.Int32>)",
+   "to": "BlasCompat.Ugui2017::SplitUIVertexStreams(System.Collections.Generic.List`1<UnityEngine.UIVertex>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Color32>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector2>,System.Collections.Generic.List`1<UnityEngine.Vector3>,System.Collections.Generic.List`1<UnityEngine.Vector4>,System.Collections.Generic.List`1<System.Int32>)"
+  },
+  {
+   "from": "UnityEngineInternal.ScriptingUtils::CreateDelegate(System.Type,System.Reflection.MethodInfo)",
+   "to": "BlasCompat.Ugui2017::CreateDelegate(System.Type,System.Reflection.MethodInfo)"
+  },
+  {
+   "from": "UnityEngine.Playables.PlayableBinding::set_streamType(UnityEngine.Playables.DataStreamType)",
+   "to": "BlasCompat.Timeline2017::SetStreamType(UnityEngine.Playables.PlayableBinding&,BlasCompat.StreamType)"
+  },
+  {
+   "from": "UnityEngine.Playables.PlayableBinding::set_sourceBindingType(System.Type)",
+   "to": "BlasCompat.Timeline2017::SetSourceBindingType(UnityEngine.Playables.PlayableBinding&,System.Type)"
+  },
+  {
+   "from": "UnityEngine.Playables.PlayableBinding::get_streamType()",
+   "to": "BlasCompat.Timeline2017::GetStreamType(UnityEngine.Playables.PlayableBinding&)"
+  },
+  {
+   "from": "UnityEngine.WWW::GetMovieTexture()",
+   "to": "BlasCompat.Misc::GetMovieTexture(UnityEngine.WWW)"
+  },
+  {
+   "from": "System.AppDomain::DefineDynamicAssembly(System.Reflection.AssemblyName,System.Reflection.Emit.AssemblyBuilderAccess)",
+   "to": "BlasCompat.Misc::DefineDynamicAssembly(System.AppDomain,System.Reflection.AssemblyName,System.Reflection.Emit.AssemblyBuilderAccess)"
+  },
+  {
+   "from": "System.Reflection.Emit.AssemblyBuilder::DefineDynamicModule(System.String,System.Boolean)",
+   "to": "BlasCompat.Misc::DefineDynamicModule(System.Reflection.Emit.AssemblyBuilder,System.String,System.Boolean)"
+  },
+  {
+   "from": "System.Runtime.InteropServices.Marshal::SizeOf(System.Object)",
+   "to": "BlasCompat.Misc::SizeOf(System.Object)"
+  },
+  {
+   "from": "System.Type::GetType()",
+   "to": "BlasCompat.Misc::GetTypeOfType(System.Type)"
+  },
+  {
+   "from": "System.Globalization.TextInfo::get_IsRightToLeft()",
+   "to": "BlasCompat.Misc::IsRightToLeft(System.Globalization.TextInfo)"
+  },
+  {
+   "from": "System.Reflection.Assembly::GetExportedTypes()",
+   "to": "BlasCompat.Misc::GetExportedTypes(System.Reflection.Assembly)"
+  },
+  {
+   "from": "System.Reflection.Assembly::GetReferencedAssemblies()",
+   "to": "BlasCompat.Misc::GetReferencedAssemblies(System.Reflection.Assembly)"
+  },
+  {
+   "from": "System.Reflection.Assembly::get_ReflectionOnly()",
+   "to": "BlasCompat.Misc::GetReflectionOnly(System.Reflection.Assembly)"
+  },
+  {
+   "from": "Sirenix.Utilities.EmitUtilities::get_CanEmit()",
+   "to": "BlasCompat.Misc::CanEmit()"
+  },
+  {
+   "from": "System.Type::get_IsSerializable()",
+   "to": "BlasCompat.Misc::IsSerializable(System.Type)"
+  },
+  {
+   "from": "System.Enum::GetValues(System.Type)",
+   "to": "BlasCompat.Misc::GetEnumValues(System.Type)"
+  },
+  {
+   "from": "Sirenix.Utilities.UnityExtensions::SafeIsUnityNull(UnityEngine.Object)",
+   "to": "BlasCompat.Misc::SafeIsUnityNull(UnityEngine.Object)"
+  },
+  {
+   "from": "System.AppDomain::GetAssemblies()",
+   "to": "BlasCompat.Misc::GetAssemblies(System.AppDomain)"
+  },
+  {
+   "from": "Sirenix.Utilities.Unsafe.UnsafeUtilities::StringFromBytes(System.Byte[],System.Int32,System.Boolean)",
+   "to": "BlasCompat.Misc::StringFromBytes(System.Byte[],System.Int32,System.Boolean)"
+  },
+  {
+   "from": "Sirenix.Utilities.Unsafe.UnsafeUtilities::StringToBytes(System.Byte[],System.String,System.Boolean)",
+   "to": "BlasCompat.Misc::StringToBytes(System.Byte[],System.String,System.Boolean)"
+  },
+  {
+   "from": "UnityEngine.Resources::LoadAll`1(System.String)",
+   "to": "BlasCompat.Misc::LoadAll(System.String)"
+  },
+  {
+   "from": "UnityEngine.TextGenerator::.ctor()",
+   "to": "BlasCompat.Misc::NewTextGenerator()"
+  },
+  {
+   "from": "UnityEngine.TextGenerator::.ctor(System.Int32)",
+   "to": "BlasCompat.Misc::NewTextGenerator(System.Int32)"
+  },
+  {
+   "from": "UnityEngine.TextGenerator::get_verts()",
+   "to": "BlasCompat.Misc::TextVerts(UnityEngine.TextGenerator)"
+  },
+  {
+   "from": "System.Reflection.Assembly::GetTypes()",
+   "to": "BlasCompat.Misc::GetTypes(System.Reflection.Assembly)"
+  },
+  {
+   "from": "System.Type::GetConstructor(System.Type[])",
+   "to": "BlasCompat.Misc::GetConstructor(System.Type,System.Type[])"
+  },
+  {
+   "from": "Sirenix.Utilities.AssemblyUtilities::GetTypeByCachedFullName(System.String)",
+   "to": "BlasCompat.Misc::FindType(System.String)"
+  },
+  {"from": "UnityEngine.Physics2D::LinecastNonAlloc(UnityEngine.Vector2,UnityEngine.Vector2,UnityEngine.RaycastHit2D[],System.Int32)", "to": "BlasCompat.Physics2017::LinecastNonAlloc(UnityEngine.Vector2,UnityEngine.Vector2,UnityEngine.RaycastHit2D[],System.Int32)"},
+  {"from": "UnityEngine.Physics2D::RaycastNonAlloc(UnityEngine.Vector2,UnityEngine.Vector2,UnityEngine.RaycastHit2D[],System.Single,System.Int32)", "to": "BlasCompat.Physics2017::RaycastNonAlloc(UnityEngine.Vector2,UnityEngine.Vector2,UnityEngine.RaycastHit2D[],System.Single,System.Int32)"},
+  {"from": "UnityEngine.Physics2D::Raycast(UnityEngine.Vector2,UnityEngine.Vector2,UnityEngine.ContactFilter2D,UnityEngine.RaycastHit2D[],System.Single)", "to": "BlasCompat.Physics2017::Raycast(UnityEngine.Vector2,UnityEngine.Vector2,UnityEngine.ContactFilter2D,UnityEngine.RaycastHit2D[],System.Single)"},
+  {"from": "UnityEngine.Physics2D::BoxCastNonAlloc(UnityEngine.Vector2,UnityEngine.Vector2,System.Single,UnityEngine.Vector2,UnityEngine.RaycastHit2D[],System.Single,System.Int32)", "to": "BlasCompat.Physics2017::BoxCastNonAlloc(UnityEngine.Vector2,UnityEngine.Vector2,System.Single,UnityEngine.Vector2,UnityEngine.RaycastHit2D[],System.Single,System.Int32)"},
+  {"from": "UnityEngine.Physics2D::OverlapBoxNonAlloc(UnityEngine.Vector2,UnityEngine.Vector2,System.Single,UnityEngine.Collider2D[])", "to": "BlasCompat.Physics2017::OverlapBoxNonAlloc(UnityEngine.Vector2,UnityEngine.Vector2,System.Single,UnityEngine.Collider2D[])"},
+  {"from": "UnityEngine.Physics2D::OverlapCircleNonAlloc(UnityEngine.Vector2,System.Single,UnityEngine.Collider2D[])", "to": "BlasCompat.Physics2017::OverlapCircleNonAlloc(UnityEngine.Vector2,System.Single,UnityEngine.Collider2D[])"},
+  {"from": "UnityEngine.Physics2D::OverlapCircleNonAlloc(UnityEngine.Vector2,System.Single,UnityEngine.Collider2D[],System.Int32)", "to": "BlasCompat.Physics2017::OverlapCircleNonAlloc(UnityEngine.Vector2,System.Single,UnityEngine.Collider2D[],System.Int32)"}
+ ],
+ "fields": [
+  {
+   "field": "UnityEngine.UIVertex::uv0",
+   "to": "UnityEngine.Vector4",
+   "read": "BlasCompat.Ugui2017::UvRead(UnityEngine.Vector4)",
+   "write": "BlasCompat.Ugui2017::UvWrite(UnityEngine.Vector2)"
+  },
+  {
+   "field": "UnityEngine.UIVertex::uv1",
+   "to": "UnityEngine.Vector4",
+   "read": "BlasCompat.Ugui2017::UvRead(UnityEngine.Vector4)",
+   "write": "BlasCompat.Ugui2017::UvWrite(UnityEngine.Vector2)"
+  },
+  {
+   "field": "UnityEngine.UIVertex::uv2",
+   "to": "UnityEngine.Vector4",
+   "read": "BlasCompat.Ugui2017::UvRead(UnityEngine.Vector4)",
+   "write": "BlasCompat.Ugui2017::UvWrite(UnityEngine.Vector2)"
+  },
+  {
+   "field": "UnityEngine.UIVertex::uv3",
+   "to": "UnityEngine.Vector4",
+   "read": "BlasCompat.Ugui2017::UvRead(UnityEngine.Vector4)",
+   "write": "BlasCompat.Ugui2017::UvWrite(UnityEngine.Vector2)"
+  }
+ ],
+ "stub_pinvoke": {
+  "modules": [
+   "steam_api64",
+   "sdkencryptedappticket64",
+   "EOSSDK-Win64-Shipping"
+  ],
+  "types": [],
+  "why": "no stores on the Vita"
+ },
+ "redirect_pinvoke": {
+  "modules": [
+   "fmodstudio"
+  ],
+  "to": "RubFmod.FmodNative",
+  "why": "FMOD Studio 1.10 runs on the port's FMOD runtime (port/compat/Fmod*.cs, after rubinite-radical) over Radical's FSB5 audio"
+ },
+ "allowed_pinvoke": {
+  "modules": [
+   "SDL2",
+   "libSDL2-2.0.so.0"
+  ],
+  "why": "Rewired calls SDL2 only on Linux and macOS"
+ },
+ "calls": [
+  {
+   "at": "Framework.Achievements.LocalAchievementsHelper::SetAchievementUnlocked(System.String)",
+   "args": [0],
+   "to": "BlasCompat.Trophies::Unlocked(System.String)"
+  },
+  {
+   "at": "Framework.Managers.AchievementsManager::SetCurrentPersistentState(Framework.Managers.PersistentManager/PersistentData,System.Boolean,System.String)",
+   "after_local": 1,
+   "args": ["Id", "Progress"],
+   "to": "BlasCompat.Trophies::Loaded(System.String,System.Single)"
+  }
+ ],
+ "throw_methods": [
+  "Sirenix.Utilities.MemberAliasFieldInfo::.ctor",
+  "Sirenix.Utilities.MemberAliasMethodInfo::.ctor",
+  "Sirenix.Utilities.MemberAliasPropertyInfo::.ctor",
+  "Sirenix.Utilities.MemberAliasMethodInfo::get_ReturnTypeCustomAttributes",
+  "Sirenix.Utilities.MemberAliasPropertyInfo::get_Attributes",
+  "Sirenix.Utilities.Unsafe.UnsafeUtilities::StringFromBytes",
+  "Sirenix.Utilities.Unsafe.UnsafeUtilities::StringToBytes",
+  "I2.Loc.GoogleTranslation::GetTranslationWWW",
+  "I2.Loc.LanguageSource::Export_Google_CreateWWWcall",
+  "Sirenix.Utilities.AssemblyUtilities::GetAssemblyFilePath"
+ ],
+ "relax_layouts": [
+  "Assembly-CSharp-firstpass"
+ ],
+ "remove_properties": [
+  "Sirenix.Utilities.MemberAliasFieldInfo::FieldHandle"
+ ],
+ "odin_types": [
+  "Framework.Map.CellKey, Assembly-CSharp",
+  "Framework.Map.EditorMapCellData, Assembly-CSharp",
+  "Framework.Map.EditorMapCellGrid, Assembly-CSharp",
+  "Framework.Map.EditorMapData+MyDistrictHelper, Assembly-CSharp",
+  "Framework.Map.ZoneKey, Assembly-CSharp",
+  "Gameplay.UI.Others.MenuLogic.NewInventoryWidget+TypeConfig, Assembly-CSharp",
+  "Gameplay.UI.Others.MenuLogic.NewInventory_LayoutGrid+TypeConfiguration, Assembly-CSharp",
+  "Gameplay.UI.Others.MenuLogic.SelectableOption, Assembly-CSharp",
+  "I2.Loc.LocalizedString, Assembly-CSharp-firstpass",
+  "System.Boolean[,], mscorlib",
+  "System.Boolean[], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Framework.Managers.InventoryManager+ItemType, Assembly-CSharp],[Gameplay.UI.Others.MenuLogic.NewInventory_LayoutGrid+TypeConfiguration, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Framework.Managers.InventoryManager+ItemType, Assembly-CSharp],[System.String, mscorlib]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Framework.Map.CellKey, Assembly-CSharp],[Framework.Map.EditorMapCellData, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Framework.Map.MapData+MarkType, Assembly-CSharp],[UnityEngine.Sprite, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.Others.Buttons.MenuButton, Assembly-CSharp],[UnityEngine.RectTransform, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.Others.MenuLogic.KneelPopUpWidget+Modes, Assembly-CSharp],[I2.Loc.LocalizedString, Assembly-CSharp-firstpass]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.Others.MenuLogic.NewInventoryWidget+TabType, Assembly-CSharp],[Gameplay.UI.Others.MenuLogic.NewInventoryWidget+TypeConfig, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.Others.MenuLogic.OptionsWidget+ACCESSIBILITY_OPTIONS, Assembly-CSharp],[UnityEngine.GameObject, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.Others.MenuLogic.OptionsWidget+AUDIO_OPTIONS, Assembly-CSharp],[UnityEngine.GameObject, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.Others.MenuLogic.OptionsWidget+GAME_OPTIONS, Assembly-CSharp],[Gameplay.UI.Others.MenuLogic.SelectableOption, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.Others.MenuLogic.OptionsWidget+MENU, Assembly-CSharp],[UnityEngine.Transform, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.Others.MenuLogic.OptionsWidget+RENDER_MODE_OPTIONS, Assembly-CSharp],[UnityEngine.GameObject, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.Others.MenuLogic.OptionsWidget+VIDEO_OPTIONS, Assembly-CSharp],[UnityEngine.GameObject, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Gameplay.UI.UIController+FullMensages, Assembly-CSharp],[UnityEngine.GameObject, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[Framework.Map.EditorMapCellGrid, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[System.Boolean, mscorlib]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[System.Collections.Generic.List`1[[System.Single, mscorlib]], mscorlib]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[System.Collections.Generic.List`1[[Tools.DataContainer.TimeLocalization, Assembly-CSharp]], mscorlib]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[Tools.DataContainer.MapData+MapItem, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[UnityEngine.Color, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[UnityEngine.Sprite, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[UnityEngine.Vector2, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[Tools.Level.Effects.LEVEL_COLOR_CONFIGS, Assembly-CSharp],[Tools.Level.Effects.LevelColorEffectData, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[UnityEngine.KeyCode, UnityEngine.CoreModule],[Gameplay.GameControllers.Bosses.Amanecidas.AmanecidasBehaviour+AMANECIDA_ATTACKS, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[UnityEngine.KeyCode, UnityEngine.CoreModule],[Gameplay.GameControllers.Bosses.Isidora.IsidoraBehaviour+ISIDORA_ATTACKS, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[UnityEngine.KeyCode, UnityEngine.CoreModule],[Gameplay.GameControllers.Bosses.PontiffHusk.PontiffHuskBossBehaviour+PH_ATTACKS, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.Dictionary`2[[UnityEngine.KeyCode, UnityEngine.CoreModule],[Gameplay.GameControllers.Bosses.Snake.SnakeBehaviour+SNAKE_ATTACKS, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.List`1[[Framework.Map.EditorMapData+MyDistrictHelper, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.List`1[[System.Single, mscorlib]], mscorlib",
+  "System.Collections.Generic.List`1[[Tools.DataContainer.TimeLocalization, Assembly-CSharp]], mscorlib",
+  "System.Collections.Generic.List`1[[UnityEngine.Bounds, UnityEngine.CoreModule]], mscorlib",
+  "System.Collections.Generic.List`1[[UnityEngine.Sprite, UnityEngine.CoreModule]], mscorlib",
+  "System.Single[], mscorlib",
+  "Tools.DataContainer.MapData+MapItem, Assembly-CSharp",
+  "Tools.DataContainer.TimeLocalization, Assembly-CSharp",
+  "Tools.Level.Effects.LevelColorEffectData, Assembly-CSharp",
+  "UnityEngine.Bounds, UnityEngine.CoreModule",
+  "UnityEngine.Color, UnityEngine.CoreModule",
+  "UnityEngine.Rect, UnityEngine.CoreModule",
+  "UnityEngine.Vector2, UnityEngine.CoreModule",
+  "UnityEngine.Vector3, UnityEngine.CoreModule",
+  "System.Collections.Generic.Dictionary`2[[System.Int32, mscorlib],[System.String, mscorlib]], mscorlib",
+  "System.Collections.Generic.List`1[[System.Int32, mscorlib]], mscorlib"
+ ],
+ "generic_roots": [
+  "NodeCanvas.Framework.Variable`1[[System.Boolean, mscorlib]]",
+  "NodeCanvas.Framework.Variable`1[[System.Single, mscorlib]]",
+  "NodeCanvas.Framework.Variable`1[[System.Int32, mscorlib]]",
+  "NodeCanvas.Framework.Variable`1[[System.String, mscorlib]]",
+  "NodeCanvas.Framework.Variable`1[[UnityEngine.Transform, UnityEngine.CoreModule]]",
+  "NodeCanvas.Framework.Variable`1[[UnityEngine.GameObject, UnityEngine.CoreModule]]",
+  "NodeCanvas.Framework.Variable`1[[UnityEngine.Vector3, UnityEngine.CoreModule]]",
+  "NodeCanvas.Framework.Variable`1[[UnityEngine.Collider2D, UnityEngine.Physics2DModule]]",
+  "NodeCanvas.Framework.Variable`1[[UnityEngine.Object, UnityEngine.CoreModule]]",
+  "NodeCanvas.Framework.Variable`1[[NodeCanvas.Framework.VariableSeperator, Assembly-CSharp-firstpass]]",
+  "NodeCanvas.Framework.Variable`1[[Gameplay.GameControllers.Bosses.BejeweledSaint.IA.BejeweledSaintBehaviour+Phases, Assembly-CSharp]]",
+  "NodeCanvas.Framework.BBParameter`1[[System.Boolean, mscorlib]]",
+  "NodeCanvas.Framework.BBParameter`1[[System.Single, mscorlib]]",
+  "NodeCanvas.Framework.BBParameter`1[[System.Int32, mscorlib]]",
+  "NodeCanvas.Framework.BBParameter`1[[System.String, mscorlib]]",
+  "NodeCanvas.Framework.BBParameter`1[[UnityEngine.Transform, UnityEngine.CoreModule]]",
+  "NodeCanvas.Framework.BBParameter`1[[UnityEngine.GameObject, UnityEngine.CoreModule]]",
+  "NodeCanvas.Framework.BBParameter`1[[UnityEngine.Vector3, UnityEngine.CoreModule]]",
+  "NodeCanvas.Framework.BBParameter`1[[UnityEngine.Collider2D, UnityEngine.Physics2DModule]]",
+  "NodeCanvas.Framework.BBParameter`1[[UnityEngine.Object, UnityEngine.CoreModule]]",
+  "NodeCanvas.Framework.BBParameter`1[[NodeCanvas.Framework.VariableSeperator, Assembly-CSharp-firstpass]]",
+  "NodeCanvas.Framework.BBParameter`1[[Gameplay.GameControllers.Bosses.BejeweledSaint.IA.BejeweledSaintBehaviour+Phases, Assembly-CSharp]]",
+  "NodeCanvas.Tasks.Conditions.CheckVariable`1[[System.Boolean, mscorlib]]"
+ ],
+ "delegate_factories": [
+  {
+   "method": "Sirenix.Utilities.EmitUtilities::CreateWeakInstanceFieldGetter(System.Type,System.Reflection.FieldInfo)",
+   "arity": 0,
+   "arg": 1,
+   "holder": "BlasCompat.FieldGetter"
+  },
+  {
+   "method": "Sirenix.Utilities.EmitUtilities::CreateWeakInstanceFieldSetter(System.Type,System.Reflection.FieldInfo)",
+   "arity": 0,
+   "arg": 1,
+   "holder": "BlasCompat.FieldSetter"
+  },
+  {
+   "method": "Sirenix.Utilities.EmitUtilities::CreateWeakInstancePropertyGetter(System.Type,System.Reflection.PropertyInfo)",
+   "arity": 0,
+   "arg": 1,
+   "holder": "BlasCompat.PropertyGetter"
+  },
+  {
+   "method": "Sirenix.Utilities.EmitUtilities::CreateWeakInstancePropertySetter(System.Type,System.Reflection.PropertyInfo)",
+   "arity": 0,
+   "arg": 1,
+   "holder": "BlasCompat.PropertySetter"
+  },
+  {
+   "method": "Sirenix.Utilities.EmitUtilities::CreateInstanceMethodCaller(System.Reflection.MethodInfo)",
+   "arity": 1,
+   "arg": 0,
+   "holder": "BlasCompat.MethodCaller`1"
+  },
+  {
+   "method": "Sirenix.Utilities.EmitUtilities::CreateInstanceMethodCaller(System.Reflection.MethodInfo)",
+   "arity": 2,
+   "arg": 0,
+   "holder": "BlasCompat.MethodCaller`2"
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+--- a/src/Dn2Cpp.Transpiler/CppEmitter.cs
++++ b/src/Dn2Cpp.Transpiler/CppEmitter.cs
+@@ -9891,7 +9891,8 @@
+         {
+             o.Header.AppendLine($"extern const uint8_t blob_{i}[];");
+             var sb = o.BeginDataBlock();
+-            sb.Append($"const uint8_t blob_{i}[] = {{ ");
++            // Read in place as the element type (ReadOnlySpan<double> over RVA data); ARM faults on a VLDR/LDRD/LDM below 4.
++            sb.Append($"alignas(8) const uint8_t blob_{i}[] = {{ ");
+             var bytes = _literals.Blobs[i];
+             for (int j = 0; j < bytes.Length; j++)
+             {

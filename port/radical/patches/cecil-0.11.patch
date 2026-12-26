@@ -1,0 +1,26 @@
+diff --git a/tools/recovered/repairs/AssemblyRefs.cs b/tools/recovered/repairs/AssemblyRefs.cs
+index d158e9b7..5733a5ad 100644
+--- a/tools/recovered/repairs/AssemblyRefs.cs
++++ b/tools/recovered/repairs/AssemblyRefs.cs
+@@ -204,8 +204,8 @@ static class AssemblyRefs
+             foreach (InterfaceImplementation i in type.Interfaces)
+                 if (Names(i.InterfaceType, assembly)) r.Other.Add("interface\t" + owner + " : " + i.InterfaceType.FullName);
+             foreach (GenericParameter g in type.GenericParameters)
+-                foreach (TypeReference c in g.Constraints)
+-                    if (Names(c, assembly)) r.Other.Add("constraint\t" + owner);
++                foreach (GenericParameterConstraint c in g.Constraints)
++                    if (Names(c.ConstraintType, assembly)) r.Other.Add("constraint\t" + owner);
+             foreach (FieldDefinition field in type.Fields)
+                 if (Names(field.FieldType, assembly)) r.Other.Add("field\t" + owner + "::" + field.Name + " : " + field.FieldType.FullName);
+             foreach (PropertyDefinition property in type.Properties)
+@@ -216,8 +216,8 @@ static class AssemblyRefs
+             {
+                 string user = Repairs.Engine.Name(method);
+                 foreach (GenericParameter g in method.GenericParameters)
+-                    foreach (TypeReference c in g.Constraints)
+-                        if (Names(c, assembly)) r.Other.Add("constraint\t" + user);
++                    foreach (GenericParameterConstraint c in g.Constraints)
++                        if (Names(c.ConstraintType, assembly)) r.Other.Add("constraint\t" + user);
+                 if (Names(method.ReturnType, assembly) || method.Parameters.Any(p => Names(p.ParameterType, assembly)))
+                     r.Other.Add("signature\t" + user);
+                 foreach (MethodReference o in method.Overrides)

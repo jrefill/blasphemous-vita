@@ -1,0 +1,46 @@
+diff --git a/tools/recovered/persistent_calls.py b/tools/recovered/persistent_calls.py
+index 4723fee4..08c255c6 100644
+--- a/tools/recovered/persistent_calls.py
++++ b/tools/recovered/persistent_calls.py
+@@ -21,6 +21,8 @@ class, an engine object's is its class, named by the type name the call stores o
+ 
+     python -I persistent_calls.py <Data folder> [--schema <typetrees>/<version>.bin] [--tsv out.tsv]
+ """
++import mmap
++import os
+ import argparse
+ import re
+ import struct
+@@ -59,7 +61,9 @@ def serialized_files(data_dir):
+ class SerializedFile:
+     def __init__(self, path):
+         self.name = Path(path).name
+-        self.data = Path(path).read_bytes()
++        # Mapped, not read: a game's data can be larger than the PC's memory, and Files keeps every file open.
++        with open(path, "rb") as fh:
++            self.data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) if os.path.getsize(path) else b""
+         d = self.data
+         if len(d) < 20:
+             raise Unreadable(f"{self.name}: too small")
+@@ -129,7 +133,9 @@ class SerializedFile:
+         return v
+ 
+     def _cstr(self):
+-        end = self.data.index(b"\0", self.p)
++        end = self.data.find(b"\0", self.p)
++        if end < 0:
++            raise ValueError("unterminated string")
+         s = self.data[self.p:end].decode("utf-8", "replace")
+         self.p = end + 1
+         return s
+@@ -409,7 +415,9 @@ def scan(data_dir, class_names=None):
+         f = files.get(path.name)
+         if f is None:
+             continue
+-        calls = scan_bytes(f.data, f.data_offset)
++        # Only a MonoBehaviour's data holds a UnityEvent; textures and meshes are most of the bytes.
++        calls = sorted(c for start, size, class_id in f.objects.values() if class_id == MONO_BEHAVIOUR
++                       for c in scan_bytes(f.data, start, start + size))
+         by_offset = dict(calls)
+         for at, c in calls:
+             if not c["type"]:

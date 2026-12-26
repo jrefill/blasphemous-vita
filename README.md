@@ -8,8 +8,8 @@ This tool turns **your own PC copy** of *Blasphemous* (The Game Kitchen, publish
 package. It runs the real game on [Radical](https://github.com/xob0t/radical), an open-source engine that plays Unity games
 without Unity.
 
-> **No game files are included.** All art, sound, levels and code come from the copy you choose, and are converted on your
-> own computer. Unofficial fan project; please read the [legal notice](DISCLAIMER.md).
+> **The patcher comes without the game.** It takes the art, sound, levels and code from the copy you choose, and converts them
+> on your own computer. Unofficial fan project; please read the [legal notice](DISCLAIMER.md).
 
 **You need your own copy of the game: [buy *Blasphemous* on Steam](https://store.steampowered.com/app/774361/Blasphemous/).**
 
@@ -71,9 +71,11 @@ If you liked the... attention to detail (not to say work, even if it did take a 
 
 - **One program**, with a window or a command line, for Windows and Linux (64-bit).
 - **Finds the game** in the usual Steam folders and checks its version before it starts.
-- **Two kinds of output:**
+- **Three kinds of output:**
   - *One file*: a VPK with everything, about 550 MB.
-  - *Small VPK + data folder*: a small VPK and a `blasphemous_vita` folder for `ux0:data/`, quicker to copy and install.
+  - *Small VPK + data folder*: a VPK of about 5 MB with the engine, and a `blasphemous_vita` folder for `ux0:data/` with the
+    game. Quicker to install; the game takes about 5 seconds longer to start.
+  - *Data folder only*: just that folder, for when the small VPK is already installed.
 - **Fetches its own tools** (VitaSDK, Zig, FFmpeg, Python, .NET, Unity's class libraries) from their publishers, about 510 MB.
   Every file is pinned and checked by hash.
 - **Picks up where it stopped:** broken downloads and cancelled builds go on from the last finished step.
@@ -96,9 +98,12 @@ If you liked the... attention to detail (not to say work, even if it did take a 
 
    Then run `BlasphemousVitaPatcher`. The program isn't signed, so Windows may warn about it the first time.
 2. Choose the game folder, the package type and where to save.
-3. Press **Build VPK**.
-4. Copy the VPK to the Vita and install it with VitaShell. With *Small VPK + data folder*, also copy the
-   `blasphemous_vita` folder into `ux0:data/`.
+3. Press **Build**.
+4. Copy the VPK to the Vita and install it with VitaShell. If you made a `blasphemous_vita` folder, copy it into `ux0:data/`,
+   in place of any older one.
+
+The small VPK and the data folder have to come from matching versions of the patcher. If they don't match, the game says so when
+it starts.
 
 The work folder needs a short path with plain letters and no spaces.
 
@@ -108,7 +113,7 @@ Without the window (the downloaded program takes the same commands, in place of 
 
 ```
 python -m vita_patcher scan  --game "<game folder>"
-python -m vita_patcher build --game "<game folder>" [--with-data-folder] [--with-saves]
+python -m vita_patcher build --game "<game folder>" [--with-data-folder | --data-only] [--with-saves]
 ```
 
 ### Bringing over PC saves
@@ -160,7 +165,8 @@ options.
   [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
 - [Legal notice](DISCLAIMER.md): no affiliation, trademarks, your responsibilities, no warranty.
 
-**Do not share the VPK or data folder the patcher makes.** They contain the game, and the licences above do not cover them.
+**Do not share the one-file VPK or the data folder the patcher makes.** They contain the
+game, and the licences above do not cover them.
 
 ## Credits
 

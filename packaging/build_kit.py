@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]; T = ROOT/'.tooling'; RAD = ROOT/'ref
 EXE = '.exe' if os.name == 'nt' else ''
 OUT = ROOT/'vita_patcher/kit.zip'
 SOURCE = {'.c', '.cc', '.cpp', '.cxx', '.h', '.hh', '.hpp', '.inc', '.inl', '.def', '.cmake', '.in', '.s', '.S', '.py', '.json', '.cg', '.txt', '.png', '.xml', '.patch', '.ld', ''}
-PORT = ['patch.py', 'engine.py', 'llvm.py', 'player.py', 'stage_vita.py', 'livearea.py', 'texpack.py', 'trophies.py', 'video.py', 'game-build.json', 'unity-files.json', 'code/retarget.json',
-        'radical/pack.json', 'convert/*.py', 'convert/defaults.json', 'fmod/export.py', 'fmod/fmod_bank.py', 'fmod/fmod_rules.py', 'fmod/chunkbodies.py', 'shaders/*.py', 'radical/vita-include/**/*', 'radical/vita-lld.ld', 'radical/abi.cpp']
+PORT = ['patch.py', 'engine.py', 'llvm.py', 'split.py', 'player.py', 'stage_vita.py', 'livearea.py', 'texpack.py', 'trophies.py', 'video.py', 'game-build.json', 'unity-files.json', 'code/retarget.json',
+        'radical/pack.json', 'radical/split*', 'convert/*.py', 'convert/defaults.json', 'fmod/export.py', 'fmod/fmod_bank.py', 'fmod/fmod_rules.py', 'fmod/chunkbodies.py', 'shaders/*.py', 'radical/vita-include/**/*', 'radical/vita-lld.ld', 'radical/abi.cpp']
 RADICAL = ['CMakeLists.txt', 'LICENSE', 'THIRD_PARTY_NOTICES', 'hosts/common/**/*', 'hosts/vita/**/*', 'runtime/**/*', 'tools/vita/relpack/relpack.py', 'tools/build_times.cmake',
            'tools/texture-subst/*.py', 'tools/web-builder/livearea.py', 'tools/web-builder/trp.py', 'tools/typetrees/gen_schema.py',
            'tools/recovered/engine_classes.py', 'tools/recovered/persistent_calls.py']

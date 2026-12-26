@@ -11,7 +11,7 @@ import traceback
 from pathlib import Path
 
 from . import Cancelled, PatcherError, __version__
-from .build import (DATA_NAME, DEFAULT_NAME, DISK_GB, Game, data_folder, data_folder_problem, default_output, WORK_NAME, default_work, free_gb,
+from .build import (DATA, DATA_NAME, ONE, SPLIT, DEFAULT_NAME, DISK_GB, Game, data_folder, data_folder_problem, default_output, WORK_NAME, default_work, free_gb,
                     is_work_folder, saves_folder, work_problem)
 from . import saves as pc_saves
 from .toolchain import download_size
@@ -70,13 +70,14 @@ def run() -> int:
               f" (see {name} build --help)", file=sys.stderr)
         return 1
     root.title(APP_TITLE)
-    root.minsize(680, 700)
+    root.minsize(680, 745)
     style = ttk.Style(root)
     if "clam" in style.theme_names() and os.name != "nt":
         style.theme_use("clam")
 
     game_var = tk.StringVar(value=guess_game_folder())
-    split_var = tk.BooleanVar(value=False)
+    kind_var = tk.StringVar(value=ONE)
+    chosen_name = {"vpk": DEFAULT_NAME}
     found = Game(game_var.get()) if game_var.get() else None
     output_var = tk.StringVar(value=str(default_output(found)))
     work_var = tk.StringVar(value=str(default_work(found)))
@@ -135,6 +136,11 @@ def run() -> int:
 
     def browse_output() -> None:
         current = Path(output_var.get()) if output_var.get() else None
+        if kind_var.get() == DATA:
+            chosen = filedialog.askdirectory(title=f"Folder to save {DATA_NAME} in", initialdir=str(current) if current else None)
+            if chosen:
+                output_var.set(chosen)
+            return
         chosen = filedialog.asksaveasfilename(
             title="Save the VPK as", defaultextension=".vpk",
             initialdir=str(current.parent) if current else None,
@@ -148,10 +154,11 @@ def run() -> int:
     ttk.Label(frame, text="Package type").grid(row=4, column=0, sticky="nw", padx=(0, 8), pady=(10, 0))
     layouts = ttk.Frame(frame)
     layouts.grid(row=4, column=1, columnspan=2, sticky="w", pady=(10, 10))
-    for text, about, split in (
-            ("One file (simplest)", "About 550 MB. Copy it over and install it.", False),
-            ("Small VPK + data folder", "Quicker to install. You also copy a folder into ux0:data/.", True)):
-        ttk.Radiobutton(layouts, text=text, variable=split_var, value=split).pack(anchor="w")
+    for text, about, kind in (
+            ("One file (simplest)", "About 550 MB. Copy it over and install it.", ONE),
+            ("Small VPK + data folder", "Quicker to install. You also copy a folder into ux0:data/.", SPLIT),
+            ("Data folder only", "For when the small VPK is already installed.", DATA)):
+        ttk.Radiobutton(layouts, text=text, variable=kind_var, value=kind).pack(anchor="w")
         ttk.Label(layouts, text=about, foreground=GREY).pack(anchor="w", padx=(20, 0))
     row(frame, 5, "Save to", output_var, browse_output, output_status)
     ttk.Label(frame, text="PC saves").grid(row=7, column=0, sticky="w", padx=(0, 8), pady=(10, 0))
@@ -186,7 +193,7 @@ def run() -> int:
 
     buttons = ttk.Frame(frame)
     buttons.grid(row=11, column=0, columnspan=3, sticky="e", pady=(12, 6))
-    build_button = ttk.Button(buttons, text="Build VPK", default="active")
+    build_button = ttk.Button(buttons, text="Build", default="active")
     build_button.pack(side="left")
     cancel_button = ttk.Button(buttons, text="Cancel", state="disabled")
     cancel_button.pack(side="left", padx=(8, 0))
@@ -269,9 +276,9 @@ def run() -> int:
     def check_output(*_args) -> bool:
         text = output_var.get().strip()
         if not text:
-            output_status.set("Choose where to save the VPK.")
+            output_status.set("Choose where to save.")
             return False
-        if not split_var.get():
+        if kind_var.get() == ONE:
             output_status.set("")
             return True
         folder = data_folder(Path(text))
@@ -287,7 +294,18 @@ def run() -> int:
     game_var.trace_add("write", check_output)
     game_var.trace_add("write", check_saves)
     output_var.trace_add("write", check_output)
-    split_var.trace_add("write", check_output)
+
+    def change_kind(*_args) -> None:
+        """A VPK to save as, or only a folder to save in."""
+        text = output_var.get().strip()
+        if text and kind_var.get() == DATA and Path(text).suffix.lower() == ".vpk":
+            chosen_name["vpk"] = Path(text).name
+            output_var.set(str(Path(text).parent))
+        elif text and kind_var.get() != DATA and Path(text).suffix.lower() != ".vpk":
+            output_var.set(str(Path(text) / chosen_name["vpk"]))
+        check_output()
+
+    kind_var.trace_add("write", change_kind)
     work_var.trace_add("write", check_work)
 
     # --- build ------------------------------------------------------------------
@@ -301,10 +319,10 @@ def run() -> int:
             raise Cancelled("Cancelled")
         events.put(("progress", stage, done, total))
 
-    def work(game: str, output: Path, folder: Path, keep: bool, split: bool, saves: Path | None) -> None:
+    def work(game: str, output: Path, folder: Path, keep: bool, kind: str, saves: Path | None) -> None:
         from .build import build_vpk
         try:
-            result = build_vpk(Game(game), output, folder, split=split, keep=keep, saves=saves, overwrite_saves=True, progress=progress,
+            result = build_vpk(Game(game), output, folder, kind=kind, keep=keep, saves=saves, overwrite_saves=True, progress=progress,
                                log=lambda line: events.put(("log", line)), cancelled=cancel_flag.is_set)
             events.put(("done", result))
         except Cancelled:
@@ -322,13 +340,14 @@ def run() -> int:
             return
         output_text = output_var.get().strip()
         if not output_text:
-            messagebox.showerror(APP_TITLE, "Choose where to save the VPK.")
+            messagebox.showerror(APP_TITLE, "Choose where to save.")
             return
         output = Path(output_text)
-        if output.suffix.lower() != ".vpk":
+        kind = kind_var.get()
+        if kind != DATA and output.suffix.lower() != ".vpk":
             output = output.with_name(output.name + ".vpk")
             output_var.set(str(output))
-        there = [p.name for p in (output, data_folder(output) if split_var.get() else None) if p and p.exists()]
+        there = [p.name for p in (output if kind != DATA else None, data_folder(output) if kind != ONE else None) if p and p.exists()]
         saves = saves_found["folder"] if saves_var.get() else None
         if saves and pc_saves.taken(saves_folder(output), range(pc_saves.SLOTS)):
             there.append(f"{pc_saves.FOLDER} (converted saves)")
@@ -344,7 +363,7 @@ def run() -> int:
         worker["output"] = output
         thread = threading.Thread(
             target=work, daemon=True,
-            args=(game_var.get().strip(), output, Path(work_var.get().strip()), keep_var.get(), split_var.get(), saves),
+            args=(game_var.get().strip(), output, Path(work_var.get().strip()), keep_var.get(), kind, saves),
         )
         worker["thread"] = thread
         thread.start()
@@ -355,7 +374,7 @@ def run() -> int:
 
     build_button.configure(command=start)
     cancel_button.configure(command=cancel)
-    open_button.configure(command=lambda: worker["output"] and open_folder(Path(worker["output"]).parent))
+    open_button.configure(command=lambda: worker["output"] and open_folder(data_folder(worker["output"]).parent))
 
     def poll() -> None:
         try:
@@ -372,15 +391,17 @@ def run() -> int:
                     result = event[1]
                     set_busy(False)
                     bar.configure(value=1.0)
-                    size = result.get("vpk_bytes", 0) / (1024 * 1024)
-                    stage_var.set(f"Done: {Path(result['vpk']).name} ({size:.0f} MB)")
-                    log(f"VPK ready: {result['vpk']}")
+                    if result["vpk"]:
+                        stage_var.set(f"Done: {Path(result['vpk']).name} ({result['vpk_bytes'] / (1024 * 1024):.0f} MB)")
+                        log(f"VPK ready: {result['vpk']}")
+                    else:
+                        stage_var.set(f"Done: {DATA_NAME}")
                     if result.get("work"):
                         log(f"Work folder kept in {result['work']}")
                     if result.get("data_folder"):
                         log(f"Data folder ready: {result['data_folder']}")
-                        log(f"Next: copy the {DATA_NAME} folder into ux0:data/ on your Vita (it becomes ux0:data/{DATA_NAME}), "
-                            "then copy the VPK and install it with VitaShell.")
+                        log(f"Next: copy the {DATA_NAME} folder into ux0:data/ on your Vita (it becomes ux0:data/{DATA_NAME})"
+                            + (", then copy the VPK and install it with VitaShell." if result["vpk"] else ". Replace the one there, if any."))
                     else:
                         log("Next: copy the VPK to your Vita and install it with VitaShell.")
                     if result.get("saves"):
@@ -389,19 +410,19 @@ def run() -> int:
                             "It replaces saves in the same slots there: back them up first.")
                     log("The Vita needs ur0:data/libshacccg.suprx.")
                     if result.get("saves_problem"):
-                        messagebox.showwarning(APP_TITLE, f"The VPK is ready, but the saves were not converted:\n{result['saves_problem']}")
+                        messagebox.showwarning(APP_TITLE, f"The game is ready, but the saves were not converted:\n{result['saves_problem']}")
                     open_button.configure(state="normal")
                 elif kind == "cancelled":
                     set_busy(False)
                     bar.configure(value=0)
                     stage_var.set("Cancelled.")
-                    log("Cancelled; no VPK was written. Build VPK goes on from the last finished step.")
+                    log("Cancelled; nothing was written. Build goes on from the last finished step.")
                 elif kind == "error":
                     set_busy(False)
                     stage_var.set("The build stopped.")
                     stage_label.configure(foreground=RED)
                     log(event[1])
-                    log("Press Build VPK to go on from the last finished step.")
+                    log("Press Build to go on from the last finished step.")
                     messagebox.showerror(APP_TITLE, event[1].strip().splitlines()[-1][:400])
         except queue.Empty:
             pass

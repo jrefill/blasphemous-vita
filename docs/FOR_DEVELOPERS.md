@@ -379,6 +379,10 @@ source and our scripts, and **compiles on the player's PC**.
 - **Scan what you ship.** `packaging/build_kit.py` stops if a file of the game's, Unity's or Sony's, or a path of the build PC, gets into
   the kit.
 - **Offer data outside the VPK.** Installing a small VPK and copying a folder is far quicker than reinstalling 550 MB.
+- **The game's code can be a file of its own too.** `port/split.py` links the translated C# as a module that the engine loads from
+  `ux0:data/`, so one engine VPK serves everyone. Give the module the engine's memory, threads and exceptions rather than a second
+  C library, and have both halves carry a version number, so that a mismatch gives a message instead of a crash. It cost us
+  about 5 seconds at start-up and no speed in play.
 - **Test the finished patcher output on the console,** not just your developer build. Ours differed: it read data from `app0:`, which
   led to the read-only bug above.
 
@@ -395,6 +399,7 @@ source and our scripts, and **compiles on the player's PC**.
 | `port/video.py` | Video | Yes |
 | `port/trophies.py`, `port/livearea.py`, `vita_patcher/saves.py` | Extras | As examples |
 | `port/llvm.py`, `port/radical/abi.cpp`, `vita-lld.ld` | Clang and LLD for the Vita, beside VitaSDK's GCC | Yes, for any dn2cpp game on Radical |
+| `port/split.py`, `port/radical/split*` | Engine and game code as two files | Yes, for dn2cpp games on Radical; make the lists again |
 | `port/patch.py`, `vita_patcher/`, `packaging/` | The patcher | As a base. Names and steps are this game's |
 | `port/radical/patches/` | Our changes to Radical and dn2cpp | See which are upstream by now |
 

@@ -9,7 +9,7 @@ dn2cpp and their libraries) as source and compiled for the Vita, the port's scri
 
 1. unpacks the kit into a work folder and downloads pinned, hash-checked tools into it (`toolchain.py`, `wheels.json`);
 2. runs `port/patch.py` there, which converts the data, rewrites the game's code and translates it to C++, compiles it and
-   writes the VPK. Each step leaves a stamp, so a stopped build goes on from there.
+   writes the VPK, the data folder or both. Each step leaves a stamp, so a stopped build goes on from there.
 
 Compiling is most of the time, so `port/engine.py` keeps it short:
 
@@ -21,6 +21,20 @@ Compiling is most of the time, so `port/engine.py` keeps it short:
   lay out data as GCC does, and `port/radical/abi.cpp` is compiled with both first to see that they agree. If they don't, or
   Zig is missing, GCC compiles everything; a file Clang refuses twice goes to GCC, one at a time (3.5 GB each); if LLD fails, VitaSDK's ld links. The log
   says so each time. `port/radical/vita-lld.ld` is the memory layout, as LLD cannot read the SDK's own.
+
+## The two halves
+
+*Small VPK + data folder* links the program twice (`port/split.py`): the engine alone, for the VPK, and `game.suprx`, a module with
+the game's code and dn2cpp's runtime, for `ux0:data/blasphemous_vita/`. *Data folder only* makes just the second.
+
+- `port/radical/split_engine.c` loads the module before `main()`, and each half gives the other a table of functions. Their names
+  are in `port/radical/split.json`. After a change to the engine or dn2cpp that a link complains about, write it again from a
+  finished one-file build: `python port/split.py lists <build folder>`.
+- The module has no C library of its own: memory, threads and exceptions are the engine's.
+- Both carry a number made from the engine's headers, those files and `split.FORMAT`. If it differs, the game shows a message and
+  ends. **Raise `FORMAT` when a change leaves an older half unusable without touching a header**, such as a new engine function the
+  game's code needs. Every new number means that players need a new VPK *and* a new data folder, so mention it in the release.
+- The game's shaders and type data are in the data folder too; `radical-game.txt` in the VPK says where.
 
 FFmpeg is BtbN's GPL build (libx264 for the cutscenes), pinned to a month-end release, which BtbN keeps for about two years;
 renew the pin in `toolchain.py` before then.

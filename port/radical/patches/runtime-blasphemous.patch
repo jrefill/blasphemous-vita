@@ -142,7 +142,7 @@ index 4b56973a..99131f5c 100644
    list(APPEND _VPK_PACK_ARGS -a "${_G}/shader-cache.bin=shader-cache.bin")
    list(APPEND _VPK_RESOURCES "${_G}/shader-cache.bin")
 diff --git a/hosts/vita/game_main.cpp b/hosts/vita/game_main.cpp
-index 4c0b8765..0a551f8e 100644
+index 4c0b8765..0aeea1d0 100644
 --- a/hosts/vita/game_main.cpp
 +++ b/hosts/vita/game_main.cpp
 @@ -109,6 +109,7 @@
@@ -153,7 +153,17 @@ index 4c0b8765..0a551f8e 100644
  #include "core/data_pack_check.h"
  #include "core/kernel_objects.h"
  #include "core/log.h"
-@@ -172,6 +173,12 @@ extern char __start_dn2cpp_roots;
+@@ -162,6 +163,9 @@ void GC_set_abort_func(GC_abort_func);
+ 
+ void* __stack_base__ = nullptr;
+ 
++// Only in a build whose game code is a module of its own: where it is, and what kept it from loading, or null.
++extern "C" const char* radical_split_problem(unsigned* base, unsigned* size) __attribute__((weak));
++
+ // The runtime's loaded data segment (dn2cpp_gc.cpp).
+ void dn2cpp_vita_data_segment(uintptr_t* lo, uintptr_t* hi);
+ extern "C" {
+@@ -172,6 +176,12 @@ extern char __start_dn2cpp_roots;
  extern char __stop_dn2cpp_roots;
  }
  
@@ -166,7 +176,7 @@ index 4c0b8765..0a551f8e 100644
  namespace {
  
  struct Config {
-@@ -359,6 +366,11 @@ void log_memory(const char* when) {
+@@ -359,6 +369,11 @@ void log_memory(const char* when) {
           when, mib(mi.uordblks), mib(mi.arena), mib(mi.usmblks), gc_heap >= 0 ? mib(double(gc_heap)) : -1.0,
           mib(g.cdram.used), mib(g.cdram.peak), mib(g.lpddr.used), mib(g.lpddr.peak), mib(double(free_user)),
           mib(double(free_cdram)), mib(double(free_phycont)));
@@ -178,7 +188,7 @@ index 4c0b8765..0a551f8e 100644
  }
  
  // GC collections, timed from Boehm's collection events. The runtime registers its own callback (dn2cpp_gc.cpp), so
-@@ -1287,6 +1299,15 @@ void on_new_failed() {
+@@ -1287,6 +1302,15 @@ void on_new_failed() {
      const auto mi = mallinfo();
      RERROR_NOWAIT("native", "C heap: %u bytes used, %u taken (peak %u)", unsigned(mi.uordblks),
                    unsigned(mi.arena), unsigned(mi.usmblks));
@@ -194,7 +204,7 @@ index 4c0b8765..0a551f8e 100644
  }
  
  // The world may be stopped, and a stopped thread may hold the log's lock: the emergency route takes none.
-@@ -1394,7 +1415,7 @@ void show_boot_error_dialog(const std::string& message) {
+@@ -1394,7 +1418,7 @@ void show_boot_error_dialog(const std::string& message) {
      }
      gfx::gxm::set_common_dialog_active(true);
      const float bg[4] = {0.06f, 0.06f, 0.08f, 1.0f};
@@ -203,7 +213,7 @@ index 4c0b8765..0a551f8e 100644
          dev->set_render_target(nullptr, nullptr);
          dev->set_viewport({0, 0, 960, 544});
          dev->set_scissor({0, 0, 960, 544});
-@@ -1405,6 +1426,33 @@ void show_boot_error_dialog(const std::string& message) {
+@@ -1405,6 +1429,33 @@ void show_boot_error_dialog(const std::string& message) {
      gfx::gxm::set_common_dialog_active(false);
  }
  
@@ -237,7 +247,20 @@ index 4c0b8765..0a551f8e 100644
  int fail_data_check(const std::string& detail) {
      RERROR("host", "%s (%s)", data_pack_check::kMismatchHeadline, detail.c_str());
      show_boot_error_dialog(data_pack_check::format_player_error(detail));
-@@ -1557,6 +1605,11 @@ int run_game() {
+@@ -1537,6 +1588,12 @@ int run_game() {
+         }
+     }
+ 
++    if (radical_split_problem) {
++        unsigned base = 0, size = 0;
++        if (const char* problem = radical_split_problem(&base, &size)) return fail_missing_files(problem);
++        RLOG("host", "game module at 0x%08X, %u bytes", base, size);
++    }
++
+     // The game's Cg programs, before any shader loads (render/program_source.h).
+     {
+         std::string manifest = g_config.cg_programs;
+@@ -1557,6 +1614,11 @@ int run_game() {
      if (bench) {
          RLOG("host", "bench mode (%s): skipping game data and texture pack", bench);
      } else {
@@ -249,7 +272,7 @@ index 4c0b8765..0a551f8e 100644
          bool opened;
          {
              profile::Scope timed(profile::counter("host: asset database open"));
-@@ -1608,6 +1661,11 @@ int run_game() {
+@@ -1608,6 +1670,11 @@ int run_game() {
      for (const std::string& a : g_config.args) game_argv.push_back(a.c_str());
      il2cpp::il2cpp_set_commandline_arguments(int(game_argv.size()), game_argv.data(), nullptr);
  
@@ -261,7 +284,7 @@ index 4c0b8765..0a551f8e 100644
      icalls::set_phase("il2cpp_init");
      t0 = platform::now();
      bool inited;
-@@ -1783,6 +1841,8 @@ void* managed_main(void* arg) {
+@@ -1783,6 +1850,8 @@ void* managed_main(void* arg) {
      GC_set_abort_func(gc_abort);
      std::set_terminate(on_terminate);
      std::set_new_handler(on_new_failed);

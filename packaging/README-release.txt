@@ -2,8 +2,8 @@ Blasphemous - PS Vita patcher
 =============================
 
 This tool turns YOUR OWN copy of Blasphemous (PC) into a PS Vita package
-(VPK). It contains no game files: every picture, sound, level and line of code
-comes from the game folder you choose, and is converted and compiled on your
+(VPK). The tool comes without the game: it takes the pictures, sounds, levels and
+code from the game folder you choose, and converts and compiles them on your
 computer.
 
 You need
@@ -21,26 +21,30 @@ Use
   2. Pick the game folder, the output and where to save (default:
      blasphemous.vpk in the current folder). Output:
        - One file: one VPK with everything (about 550 MB).
-       - Small VPK + data folder: a small VPK, and beside it a
-         blasphemous_vita folder with the game data, to copy into ux0:data/
-         on the Vita (so that it becomes ux0:data/blasphemous_vita). Quicker
-         to copy and install.
-  3. Build VPK. The first build downloads its tools (VitaSDK, Zig, FFmpeg,
+       - Small VPK + data folder: a VPK of about 5 MB with the engine, and
+         beside it a blasphemous_vita folder with the game, to copy into
+         ux0:data/ on the Vita (so that it becomes ux0:data/blasphemous_vita).
+         Quicker to install; the game starts about 5 seconds later.
+       - Data folder only: just that folder, for when the small VPK is
+         already installed.
+  3. Build. The first build downloads its tools (VitaSDK, Zig, FFmpeg,
      Python, .NET and Unity's class libraries, each from its own publisher
      and checked by hash) and compiles the game: about 16
      minutes on a 6-core laptop with 8 GB of memory, longer on slower PCs.
      A build that was stopped goes on from its last finished step.
-  4. Copy the VPK to the Vita and install it with VitaShell. With the
-     small VPK, also copy the blasphemous_vita folder into ux0:data/.
+  4. Copy the VPK to the Vita and install it with VitaShell. If you made a
+     blasphemous_vita folder, copy it into ux0:data/, in place of any older
+     one. It and the small VPK have to come from matching versions of the
+     patcher; if they don't, the game says so when it starts.
 
 PC saves
   Tick "Also convert my saves for the Vita" before you build. A Savegames
-  folder is made beside the VPK. With the game closed, copy it into
+  folder is made beside the package. With the game closed, copy it into
   ux0:data/radical/Blasphemous/ on the Vita. It replaces saves in the same
   slots there, so back those up first. Your PC saves are only read.
 
 The work folder needs a short path with plain letters and no spaces. It is
-removed when the VPK is done, unless you choose to keep it.
+removed when the build is done, unless you choose to keep it.
 
 Controls (the game's defaults; you can change them in its options)
   Left stick, D-pad   Move
@@ -61,7 +65,7 @@ Controls (the game's defaults; you can change them in its options)
   do nothing until you have pressed a real button once.
 
 Command line (same program):
-  BlasphemousVitaPatcher build --game "<game folder>" [--with-data-folder]
-                               [--with-saves]
+  BlasphemousVitaPatcher build --game "<game folder>" [--with-saves]
+                               [--with-data-folder | --data-only]
   BlasphemousVitaPatcher saves        (only converts the saves)
   BlasphemousVitaPatcher --help

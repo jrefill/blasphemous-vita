@@ -1,7 +1,9 @@
 """Blasphemous on the player's PC -> an installable PS Vita package. The patcher (vita_patcher/) unpacks its kit and the
 tools it downloaded into a work folder and runs this there; nothing in the kit comes from the game.
 
-Usage: patch.py --game <Blasphemous folder> --out <file.vpk> [--data-folder <folder>] --ffmpeg <ffmpeg> [--jobs N] [--until <step>] [--untested-version]
+Usage: patch.py --game <Blasphemous folder> [--out <file.vpk>] [--data-folder <folder>] --ffmpeg <ffmpeg> [--jobs N] [--until <step>] [--untested-version]
+--out alone: one VPK with everything. With --data-folder too: a VPK with the engine, and the game's code and data in the folder.
+--data-folder alone: only that folder, for a VPK of the second kind that is installed already.
 
 Every finished step leaves a stamp in work/done, so a run that was stopped goes on where it was. Lines for the window:
 "@step <number> <of> <title>" and "@progress <done> <total>"; everything else is the log."""
@@ -9,7 +11,7 @@ import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, time, z
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import engine, llvm
+import engine, llvm, split
 
 R = Path(__file__).resolve().parents[1]; T, W, RAD = R/'.tooling', R/'work', R/'references/radical'
 EXE = '.exe' if os.name == 'nt' else ''
@@ -21,17 +23,24 @@ GAME_CODE = BUILD/'game'
 TITLE_ID = 'BLSR00001'
 APP_DATA = 'data'  # the game's data inside the package
 CARD_DATA = 'ux0:data/blasphemous_vita'  # where it goes instead with --data-folder (the player copies the folder there)
+MODULE = 'game.suprx'  # the game's code in that folder (port/split.py)
 DISK = {'convert': 8, 'code': 3, 'compile': 4, 'package': 2}  # GiB a step needs free
 # The build this port's tables were made for (hashes only): Steam build 20206233.
 KNOWN = json.loads((R/'port/game-build.json').read_text()) if (R/'port/game-build.json').is_file() else {}
 KEEP_REFLECTION = ('Object,Component,Behaviour,MonoBehaviour,Renderer,SpriteRenderer,GameObject,Transform,RectTransform,TextMesh,Animator,Collider2D,'
                    'BoxCollider2D,PolygonCollider2D,Collider,BoxCollider,Sprite,Rigidbody2D,Color,Vector2,Vector3,Rect,Bounds')
-# radical-game.txt beyond title and data: as port/vita.sh explains each.
-SETTINGS = ['cg_programs app0:cg/cg-programs.txt', 'schemas app0:typetrees', 'env RADICAL_VITA_PAD=ds4', 'env RUBINITE_FMOD_GAIN=1',
+# radical-game.txt beyond the title and the places of things: as port/vita.sh explains each.
+SETTINGS = ['env RADICAL_VITA_PAD=ds4', 'env RUBINITE_FMOD_GAIN=1',
             'env RADICAL_VIDEO_RESERVE=960x544x1', 'env RADICAL_VITA_PAD_SLOT=2']
 
 
 class Failed(Exception): pass
+
+
+def settings(card):
+    """radical-game.txt: the title, and where the game's data, shaders and type data are: in the package or on the memory card."""
+    data, rest = (CARD_DATA, CARD_DATA + '/') if card else (f'app0:/{APP_DATA}', 'app0:')
+    return '\n'.join([f'title_id {TITLE_ID}', 'title Blasphemous', f'data {data}', 'platform WindowsPlayer', f'cg_programs {rest}cg/cg-programs.txt', f'schemas {rest}typetrees', *SETTINGS]) + '\n'
 
 
 def say(*a): print(*a, flush=True)
@@ -230,8 +239,7 @@ def compile_(a):
     """The game's C++ (port/llvm.py), and the engine if the kit's own does not fit (port/engine.py)."""
     sdk = T/'vitasdk'; env = environment(); env |= {'VITASDK': sdk.as_posix(), 'PATH': os.pathsep.join([str(sdk/'bin'), env.get('PATH', os.defpath)])}
     inc = (R/'port/radical/vita-include').as_posix(); env |= {'CPLUS_INCLUDE_PATH': inc, 'C_INCLUDE_PATH': inc}
-    lines = [f'title_id {TITLE_ID}', 'title Blasphemous', f'data app0:/{APP_DATA}', 'platform WindowsPlayer', *SETTINGS]
-    (GAME_CODE/'radical-game.txt').write_text('\n'.join(lines) + '\n', newline='\n')
+    (GAME_CODE/'radical-game.txt').write_text(settings(False), newline='\n')
     for d, src in (('cg', W/'cg'), ('typetrees', W/'typetrees')):
         if (GAME_CODE/d).exists(): shutil.rmtree(GAME_CODE/d)
         shutil.copytree(src, GAME_CODE/d)
@@ -247,7 +255,17 @@ def compile_(a):
         m = re.match(r'\[(\d+)/(\d+)\]', line)
         if m: progress(*m.groups())
         elif line.startswith(llvm.SAYS): say(line[len(llvm.SAYS):].rstrip())
-    run([nj, '-C', BUILD, f'-j{a.jobs}'], 'compile', env=env, watch=watch)
+    halves = split.Build(BUILD, sdk, EXE) if a.data_folder else None
+    run([nj, '-C', BUILD, f'-j{a.jobs}', *(halves.targets(a.out) if halves else [])], 'compile', env=env, watch=watch)
+    if not halves: return
+    say('Linking the game code for the data folder')
+    try:
+        split.game(halves, BUILD/'split-game', RAD, BUILD/MODULE)
+        if not a.out: return
+        split.engine(halves, BUILD/'split-engine', RAD, BUILD/'engine.bin', f'{CARD_DATA}/{MODULE}')
+        # As hosts/vita/game.cmake makes it: ATTRIBUTE2=12 asks for the console's extended memory.
+        halves.run('vita-mksfoex', '-d', 'ATTRIBUTE2=12', '-s', 'APP_VER=01.00', '-s', f'TITLE_ID={TITLE_ID}', 'Blasphemous', BUILD/'engine.sfo')
+    except (OSError, ValueError) as e: raise Failed(f'The game code could not be linked: {e}')
 
 
 # The game makes these folders when they are missing and doesn't survive a failure, and an installed package is
@@ -257,75 +275,77 @@ NOTE = 'The game needs this folder to exist.\n'
 
 
 def package(a):
-    """The finished package: the program, its shaders, LiveArea pictures, trophies and the game's data, unless that goes
-    to a folder of its own (--data-folder) for the memory card's CARD_DATA."""
-    built, part = BUILD/'radical_vita_game.vpk', a.out.with_name(a.out.name + '.part')
-    extra = {f'sce_sys/{"" if n in ("icon0.png", "pic0.png") else "livearea/contents/"}{n}': W/'livearea'/n for n in ('icon0.png', 'pic0.png', 'bg0.png', 'startup.png', 'template.xml')}
-    extra[f'sce_sys/trophy/{TITLE_ID}_00/TROPHY.TRP'] = W/'trophies/TROPHY.TRP'
-    extra['licenses.txt'] = R/'licenses.txt'
-    data = sorted(p for p in DATA.rglob('*') if p.is_file()); total = sum(p.stat().st_size for p in data); done = 0
-    folder = a.data_folder and a.data_folder.with_name(a.data_folder.name + '.part')
-    if not folder:
-        for p in data: extra[f'{APP_DATA}/{p.relative_to(DATA).as_posix()}'] = p
-    a.out.parent.mkdir(parents=True, exist_ok=True)
+    """The finished package: the program, its shaders, LiveArea pictures, trophies and the game's data. With --data-folder the VPK
+    keeps only the engine's side, and a folder for the memory card's CARD_DATA gets the rest, the game's code included."""
+    folder = a.data_folder and a.data_folder.with_name(a.data_folder.name + '.part'); part = a.out and a.out.with_name(a.out.name + '.part')
+    data = {p.relative_to(DATA).as_posix(): p for p in sorted(DATA.rglob('*')) if p.is_file()}
+    if folder:
+        data[MODULE] = BUILD/MODULE
+        for d in ('cg', 'typetrees'): data |= {f'{d}/{p.relative_to(W/d).as_posix()}': p for p in sorted((W/d).rglob('*')) if p.is_file()}
+    total = sum(p.stat().st_size for p in data.values()); done = 0
     try:
-        with zipfile.ZipFile(built) as src, zipfile.ZipFile(part, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-            for i in src.infolist():
-                if i.filename in extra: continue
-                b = src.read(i)
-                if i.filename == 'radical-game.txt' and folder:
-                    b = re.sub(rb'(?m)^data .*$', f'data {CARD_DATA}'.encode(), b)
-                z.writestr(i.filename, b, zipfile.ZIP_DEFLATED)
-            if not folder:
-                for name in MADE_BY_GAME: z.writestr(zipfile.ZipInfo(name, (2024, 1, 1, 0, 0, 0)), NOTE)
-            for name, p in extra.items():
-                info = zipfile.ZipInfo(name, (2024, 1, 1, 0, 0, 0)); packed = p.suffix in ('.bank', '.mp4', '.png', '.TRP')
-                info.compress_type = zipfile.ZIP_STORED if packed else zipfile.ZIP_DEFLATED; info.file_size = p.stat().st_size
-                with open(p, 'rb') as f, z.open(info, 'w') as o:
-                    while b := f.read(1 << 22):
-                        o.write(b)
-                        if name.startswith(APP_DATA + '/'): done += len(b); progress(done >> 20, total >> 20)
+        if a.out:
+            extra = {f'sce_sys/{"" if n in ("icon0.png", "pic0.png") else "livearea/contents/"}{n}': W/'livearea'/n for n in ('icon0.png', 'pic0.png', 'bg0.png', 'startup.png', 'template.xml')}
+            extra[f'sce_sys/trophy/{TITLE_ID}_00/TROPHY.TRP'] = W/'trophies/TROPHY.TRP'; extra['licenses.txt'] = R/'licenses.txt'
+            if folder: extra = {'sce_sys/param.sfo': BUILD/'engine.sfo', 'eboot.bin': BUILD/'engine.bin'} | extra
+            else: extra |= {f'{APP_DATA}/{n}': p for n, p in data.items()}
+            a.out.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(part, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+                if folder: z.writestr(zipfile.ZipInfo('radical-game.txt', (2024, 1, 1, 0, 0, 0)), settings(True))
+                else:
+                    with zipfile.ZipFile(BUILD/'radical_vita_game.vpk') as src:
+                        for i in src.infolist():
+                            if i.filename not in extra: z.writestr(i.filename, src.read(i), zipfile.ZIP_DEFLATED)
+                    for name in MADE_BY_GAME: z.writestr(zipfile.ZipInfo(name, (2024, 1, 1, 0, 0, 0)), NOTE)
+                for name, p in extra.items():
+                    info = zipfile.ZipInfo(name, (2024, 1, 1, 0, 0, 0)); packed = p.suffix in ('.bank', '.mp4', '.png', '.TRP')
+                    info.compress_type = zipfile.ZIP_STORED if packed else zipfile.ZIP_DEFLATED; info.file_size = p.stat().st_size
+                    with open(p, 'rb') as f, z.open(info, 'w') as o:
+                        while b := f.read(1 << 22):
+                            o.write(b)
+                            if name.startswith(APP_DATA + '/'): done += len(b); progress(done >> 20, total >> 20)
+            check(part, bool(folder))
         if folder:
             if folder.exists(): shutil.rmtree(folder)
-            for p in data:
-                to = folder/p.relative_to(DATA); to.parent.mkdir(parents=True, exist_ok=True)
+            for name, p in data.items():
+                to = folder/name; to.parent.mkdir(parents=True, exist_ok=True)
                 with open(p, 'rb') as f, open(to, 'wb') as o:
                     while b := f.read(1 << 22): o.write(b); done += len(b); progress(done >> 20, total >> 20)
             for name in MADE_BY_GAME:
                 to = folder/name.split('/', 1)[1]; to.parent.mkdir(parents=True, exist_ok=True); to.write_text(NOTE, newline='\n')
-            check(part, folder)
+            check_folder(folder)
             if a.data_folder.exists(): shutil.rmtree(a.data_folder)
             os.replace(folder, a.data_folder)
-        else: check(part)
-        os.replace(part, a.out)
+        if part: os.replace(part, a.out)
     finally:
-        part.unlink(missing_ok=True)
+        if part: part.unlink(missing_ok=True)
         if folder and folder.exists(): shutil.rmtree(folder)
 
 
 DATA_FILES = ('globalgamemanagers', 'radical-files.bin', 'radical-textures/textures.bin', 'StreamingAssets/FmodData/events.json')
+GAME_FILES = ('cg/cg-programs.txt', 'typetrees/6000.3.23f1.bin')  # the game's too, but beside the data in a one-file package
 
 
-def check(vpk, folder=None):
+def check(vpk, card=False):
     with zipfile.ZipFile(vpk) as z:
         names = set(z.namelist())
-        need = ['eboot.bin', 'sce_sys/param.sfo', 'radical-game.txt', 'cg/cg-programs.txt', 'typetrees/6000.3.23f1.bin']
-        if folder is None: need += [f'{APP_DATA}/{n}' for n in DATA_FILES] + MADE_BY_GAME
-        for n in need:
+        for n in ['eboot.bin', 'sce_sys/param.sfo', 'radical-game.txt', *([] if card else [*GAME_FILES, *(f'{APP_DATA}/{n}' for n in DATA_FILES), *MADE_BY_GAME])]:
             if n not in names: raise Failed(f'The package lacks {n}')
         if z.read('eboot.bin')[:4] != b'SCE\0': raise Failed('eboot.bin is not a Vita program')
-        where = re.search(r'(?m)^data (.*)$', z.read('radical-game.txt').decode()).group(1)
-        if where != (CARD_DATA if folder else f'app0:/{APP_DATA}'): raise Failed(f'The package looks for its data in {where}')
-    if folder is not None:
-        if any(n.startswith(APP_DATA + '/') for n in names): raise Failed('The package holds data that belongs in the data folder')
-        for n in [*DATA_FILES, *(m.split('/', 1)[1] for m in MADE_BY_GAME)]:
-            if not (folder/n).is_file(): raise Failed(f'The data folder lacks {n}')
+        if z.read('radical-game.txt').decode() != settings(card): raise Failed('The package looks for its data in the wrong place')
+    if card and (bad := [n for n in names if n.startswith((APP_DATA + '/', 'cg/', 'typetrees/'))]): raise Failed(f'The package holds {bad[0]}, which belongs in the data folder')
+
+
+def check_folder(folder):
+    for n in [*DATA_FILES, *GAME_FILES, MODULE, *(m.split('/', 1)[1] for m in MADE_BY_GAME)]:
+        if not (folder/n).is_file(): raise Failed(f'The data folder lacks {n}')
+    if (folder/MODULE).read_bytes()[:4] != b'SCE\0': raise Failed(f'{MODULE} is not a Vita program')
 
 
 STEPS = [('unity', "Unpacking Unity's class libraries", unity), ('typetrees', 'Writing type data', typetrees), ('rewrite', 'Adapting the game code', rewrite),
          ('convert', 'Converting cutscenes and game data', convert), ('player', 'Collecting sounds', player), ('code', 'Translating the game code to C++', code),
          ('shaders', 'Translating shaders', shaders), ('art', 'Making LiveArea pictures and trophies', art), ('textures', 'Packing textures', textures),
-         ('compile', 'Compiling (the long part)', compile_), ('package', 'Writing the VPK', package)]
+         ('compile', 'Compiling (the long part)', compile_), ('package', 'Writing the package', package)]
 
 
 def game_data(folder):
@@ -335,11 +355,12 @@ def game_data(folder):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--game', type=Path, required=True); ap.add_argument('--out', type=Path, required=True)
-    ap.add_argument('--data-folder', type=Path, help=f'write the game data to this folder, for {CARD_DATA}, instead of into the VPK')
+    ap = argparse.ArgumentParser(); ap.add_argument('--game', type=Path, required=True); ap.add_argument('--out', type=Path)
+    ap.add_argument('--data-folder', type=Path, help=f'write the game\'s code and data to this folder, for {CARD_DATA}, instead of into the VPK; without --out, only this')
     ap.add_argument('--ffmpeg', type=Path, required=True); ap.add_argument('--jobs', type=int, default=2)
     ap.add_argument('--until', choices=[s[0] for s in STEPS]); ap.add_argument('--untested-version', action='store_true'); a = ap.parse_args()
-    a.data, a.out = game_data(a.game), a.out.resolve(); a.data_folder = a.data_folder and a.data_folder.resolve()
+    if not (a.out or a.data_folder): ap.error('--out, --data-folder or both')
+    a.data, a.out = game_data(a.game), a.out and a.out.resolve(); a.data_folder = a.data_folder and a.data_folder.resolve()
     if a.data_folder and a.data_folder.exists() and not (a.data_folder/'radical-files.bin').is_file():
         raise Failed(f'{a.data_folder} exists and is not a data folder of this port: choose another place')
     for out in filter(None, (a.out, a.data_folder)):
@@ -350,14 +371,15 @@ def main():
     key = hashlib.sha256(json.dumps([sha(R/'kit.json') if (R/'kit.json').is_file() else '', seen]).encode()).hexdigest()
     done = W/'done'; done.mkdir(parents=True, exist_ok=True); t0 = time.time()
     for n, (name, title, fn) in enumerate(STEPS, 1):
-        stamp = done/name
-        if name != 'package' and stamp.is_file() and stamp.read_text() == key: continue
+        stamp = done/name; mark = key + (' ' + '+'.join(k for k, v in (('vpk', a.out), ('folder', a.data_folder)) if v) if name == 'compile' else '')  # each kind of package links its own
+        if name != 'package' and stamp.is_file() and stamp.read_text() == mark: continue
         for later in STEPS[n - 1:]: (done/later[0]).unlink(missing_ok=True)
         say(f'@step {n} {len(STEPS)} {title}'); t = time.time(); free = shutil.disk_usage(W).free / 2**30
         if free < DISK.get(name, 0): raise Failed(f'{title}: {DISK[name]} GB of free space needed on the work folder\'s drive, {free:.1f} GB left')
-        fn(a); stamp.write_text(key); say(f'{title}: {time.time() - t:.0f} s')
+        fn(a); stamp.write_text(mark); say(f'{title}: {time.time() - t:.0f} s')
         if name == a.until: return
-    say(f'Done in {(time.time() - t0) / 60:.0f} min: {a.out} ({a.out.stat().st_size >> 20} MB)' + (f' and {a.data_folder}' if a.data_folder else ''))
+    made = ([f'{a.out} ({a.out.stat().st_size >> 20} MB)'] if a.out else []) + ([str(a.data_folder)] if a.data_folder else [])
+    say(f'Done in {(time.time() - t0) / 60:.0f} min: ' + ' and '.join(made))
 
 
 if __name__ == '__main__':

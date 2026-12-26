@@ -22,7 +22,8 @@ DEFAULT_NAME = "blasphemous.vpk"
 WORK_NAME = "blasphemous-vita-work"
 DISK_GB = 13  # measured: 10.2 at the most (the converted data, before it is packed), and the VPK
 MARK = ".blasphemous-vita-patcher"
-DATA_NAME = "blasphemous_vita"  # the data folder of the VPK + data layout: it goes in ux0:data/ (port/patch.py CARD_DATA)
+DATA_NAME = "blasphemous_vita"  # the data folder: it goes in ux0:data/ (port/patch.py CARD_DATA)
+ONE, SPLIT, DATA = "one", "split", "data"  # one VPK; a small VPK and the data folder; the data folder alone
 MAX_WORK_PATH = 70  # GCC and CMake on Windows still trip over paths beyond 260 characters
 
 
@@ -56,21 +57,26 @@ def default_output(game: Game | None = None) -> Path:
     return _base(game) / DEFAULT_NAME
 
 
+def _beside(output: Path) -> Path:
+    """The folder an output is in: `output` is a VPK, or already a folder when no VPK is made."""
+    return output.parent if output.suffix.lower() == ".vpk" else output
+
+
 def data_folder(output: Path) -> Path:
-    """Where the VPK + data layout puts the game data: beside the VPK."""
-    return output.parent / DATA_NAME
+    """Where the data folder goes: beside the VPK, or in the chosen folder."""
+    return _beside(output) / DATA_NAME
 
 
 def saves_folder(output: Path) -> Path:
-    """Where the converted PC saves go: beside the VPK."""
-    return output.parent / pc_saves.FOLDER
+    """Where the converted PC saves go: beside the VPK, or in the chosen folder."""
+    return _beside(output) / pc_saves.FOLDER
 
 
 def data_folder_problem(folder: Path, game: Game | None = None) -> str:
     if game and (game.holds(folder) or folder in game.root.parents):
         return "The data folder can't be in or around the game's folder."
     if folder.exists() and not (folder / "radical-files.bin").is_file():
-        return f"{folder} exists and isn't a data folder made by this patcher. Save the VPK somewhere else."
+        return f"{folder} exists and isn't a data folder made by this patcher. Save somewhere else."
     return ""
 
 
@@ -132,13 +138,15 @@ def default_jobs() -> int:
     return max(1, min((os.cpu_count() or 2) - 1, int((memory_gb() - 2.9) / 0.7)))
 
 
-def build_vpk(game: Game, output: Path, work: Path, *, split: bool = False, jobs: int = 0, keep: bool = False, saves: Path | None = None, overwrite_saves: bool = False, progress: Progress, log: Callable[[str], None],
+def build_vpk(game: Game, output: Path, work: Path, *, kind: str = ONE, jobs: int = 0, keep: bool = False, saves: Path | None = None, overwrite_saves: bool = False, progress: Progress, log: Callable[[str], None],
               cancelled: Callable[[], bool] = lambda: False, extra: tuple[str, ...] = ()) -> dict:
-    output = output if output.suffix.lower() == ".vpk" else output.with_name(output.name + ".vpk")
+    if kind != DATA and output.suffix.lower() != ".vpk":
+        output = output.with_name(output.name + ".vpk")
     output, work = output.resolve(), work.resolve()
     if game.holds(output):
-        raise PatcherError("The VPK can't be saved inside the game's folder.")
-    data = data_folder(output) if split else None
+        raise PatcherError("The package can't be saved inside the game's folder.")
+    vpk = output if kind != DATA else None
+    data = data_folder(output) if kind != ONE else None
     if data and (problem := data_folder_problem(data, game)):
         raise PatcherError(problem)
     if saves:  # refused now, not after the build
@@ -162,21 +170,21 @@ def build_vpk(game: Game, output: Path, work: Path, *, split: bool = False, jobs
     toolchain.prepare(work, report)
     ffmpeg = toolchain.ffmpeg_exe(work)
     log(f"FFmpeg: {check_ffmpeg(str(ffmpeg))}")
-    command = [str(toolchain.python_exe(work)), "-I", "-X", "utf8", "-u", str(work / "port/patch.py"), "--game", str(game.data), "--out", str(output),
-               *(["--data-folder", str(data)] if data else []), "--ffmpeg", str(ffmpeg), "--jobs", str(jobs or default_jobs()), *extra]
+    command = [str(toolchain.python_exe(work)), "-I", "-X", "utf8", "-u", str(work / "port/patch.py"), "--game", str(game.data),
+               *(["--out", str(vpk)] if vpk else []), *(["--data-folder", str(data)] if data else []), "--ffmpeg", str(ffmpeg), "--jobs", str(jobs or default_jobs()), *extra]
     _run(command, report, log, cancelled)
-    if not keep and output.is_file() and not extra:
+    if not keep and not extra and (vpk is None or vpk.is_file()) and (data is None or data.is_dir()):
         toolchain._remove(work)
         log("Work folder removed.")
     saves_problem = ""
     if saves:
         try:
             pc_saves.convert(saves, saves_folder(output), overwrite=overwrite_saves, log=log)
-        except (PatcherError, OSError) as exc:  # the VPK is made: that isn't lost over a save
+        except (PatcherError, OSError) as exc:  # the package is made: that isn't lost over a save
             saves_problem = str(exc)
             log(f"The saves were not converted: {exc}")
     return {"saves": str(saves_folder(output)) if saves and not saves_problem else "", "saves_problem": saves_problem,
-            "vpk": str(output), "vpk_bytes": output.stat().st_size if output.is_file() else 0, "work": str(work) if work.exists() else "",
+            "vpk": str(vpk) if vpk else "", "vpk_bytes": vpk.stat().st_size if vpk and vpk.is_file() else 0, "work": str(work) if work.exists() else "",
             "data_folder": str(data) if data else ""}
 
 

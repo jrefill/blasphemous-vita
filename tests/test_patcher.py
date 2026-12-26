@@ -140,9 +140,24 @@ class Build(unittest.TestCase):
         with mock.patch.object(build, 'work_problem', lambda *a: ''), self.assertRaisesRegex(PatcherError, 'not empty'): self.run_(self.dir/'a.vpk', self.dir/'mine')
         self.assertTrue((self.dir/'mine/photo.jpg').exists())
         (self.dir/'out/blasphemous_vita').mkdir(parents=True); (self.dir/'out/blasphemous_vita/photo.jpg').write_text('x')
-        with self.assertRaisesRegex(PatcherError, 'data folder'): self.run_(self.dir/'out/a.vpk', self.dir/'w2', split=True)
+        with self.assertRaisesRegex(PatcherError, 'data folder'): self.run_(self.dir/'out/a.vpk', self.dir/'w2', kind=build.SPLIT)
+        with self.assertRaisesRegex(PatcherError, 'data folder'): self.run_(self.dir/'out', self.dir/'w2', kind=build.DATA)
         self.assertTrue(build.data_folder_problem(self.game.root, self.game)); self.assertTrue(build.data_folder_problem(self.dir, self.game))
         self.assertFalse(build.data_folder_problem(self.dir/'elsewhere/blasphemous_vita', self.game))
+    def test_kinds(self):
+        """What each kind of package asks port/patch.py for, and where its things go."""
+        out = self.dir/'out'; out.mkdir(); asked = []
+        def fake(command, *a):
+            asked.append(command); at = lambda k: Path(command[command.index(k) + 1]) if k in command else None
+            if at('--out'): at('--out').write_bytes(b'vpk')
+            if at('--data-folder'): at('--data-folder').mkdir(exist_ok=True); (at('--data-folder')/'radical-files.bin').touch()
+        with mock.patch.object(build, '_run', fake), mock.patch.object(build, 'work_problem', lambda *a: ''), mock.patch.object(build, 'check_ffmpeg', lambda *a: ''), \
+             mock.patch.object(toolchain, 'prepare', lambda *a: None), mock.patch.object(build, 'free_gb', lambda *a: 99.):
+            r = {k: self.run_(out if k == build.DATA else out/'a', self.dir/f'w-{k}', kind=k) for k in (build.ONE, build.SPLIT, build.DATA)}
+        self.assertEqual([('--out' in c, '--data-folder' in c) for c in asked], [(True, False), (True, True), (False, True)])
+        self.assertEqual([(r[k]['vpk'], r[k]['data_folder'], r[k]['vpk_bytes']) for k in r], [(str(out/'a.vpk'), '', 3), (str(out/'a.vpk'), str(out/'blasphemous_vita'), 3), ('', str(out/'blasphemous_vita'), 0)])
+        self.assertEqual([p.name for p in self.dir.iterdir() if p.name.startswith('w-')], [])
+        self.assertEqual(build.saves_folder(out), build.saves_folder(out/'a.vpk'))
     def test_lines(self):
         seen, logged = [], []; code = "print('@step 2 5 Doing it');print('@progress 3 9');print('hello')"
         build._run([sys.executable, '-u', '-c', code], lambda *a: seen.append(a), logged.append, lambda: False)
@@ -354,41 +369,55 @@ class Sheets(unittest.TestCase):
 
 
 class Package(unittest.TestCase):
-    """port/patch.py's last step, on a made-up build: the two layouts, and what the console needs in each."""
+    """port/patch.py's last step, on a made-up build: the three kinds of package, and what the console needs in each."""
     def setUp(self):
         import importlib.util
         self.tmp = tempfile.TemporaryDirectory(); d = self.dir = Path(self.tmp.name).resolve(); self.addCleanup(self.tmp.cleanup)
         spec = importlib.util.spec_from_file_location('patch_under_test', Path(__file__).resolve().parents[1]/'port/patch.py')
         p = self.p = importlib.util.module_from_spec(spec); spec.loader.exec_module(p)
         p.BUILD, p.W, p.R, p.DATA = d/'build', d/'work', d/'kit', d/'data'; p.progress = lambda *a: None
+        for n in ('engine.bin', 'game.suprx'): self.mk(f'build/{n}').write_bytes(b'SCE\0' + n.encode())
+        self.mk('build/engine.sfo').write_bytes(b'sfo'); self.mk('work/cg/cg-programs.txt').write_bytes(b'x'); self.mk('work/typetrees/6000.3.23f1.bin').write_bytes(b'x')
         with zipfile.ZipFile(self.mk('build/radical_vita_game.vpk'), 'w') as z:
-            z.writestr('eboot.bin', b'SCE\0rest'); z.writestr('radical-game.txt', 'title_id BLSR00001\ndata app0:/data\nplatform WindowsPlayer\n')
+            z.writestr('eboot.bin', b'SCE\0rest'); z.writestr('radical-game.txt', p.settings(False))
             for n in ('sce_sys/param.sfo', 'cg/cg-programs.txt', 'typetrees/6000.3.23f1.bin'): z.writestr(n, b'x')
         for n in ('icon0.png', 'pic0.png', 'bg0.png', 'startup.png', 'template.xml'): self.mk(f'work/livearea/{n}').write_bytes(b'p')
         self.mk(f'work/trophies/TROPHY.TRP').write_bytes(b't'); self.mk('kit/licenses.txt').write_text('l')
         for n in (*p.DATA_FILES, 'StreamingAssets/Video/intro.mp4'): self.mk(f'data/{n}').write_bytes(n.encode())
     def mk(self, name):
         path = self.dir/name; path.parent.mkdir(parents=True, exist_ok=True); return path
-    def package(self, split):
+    def package(self, vpk=True, card=False):
         import argparse
-        a = argparse.Namespace(out=self.dir/'out/blasphemous.vpk', data_folder=self.dir/'out/blasphemous_vita' if split else None)
-        self.p.package(a); z = zipfile.ZipFile(a.out); self.addCleanup(z.close); return z, a.data_folder
+        a = argparse.Namespace(out=self.dir/'out/blasphemous.vpk' if vpk else None, data_folder=self.dir/'out/blasphemous_vita' if card else None)
+        (self.dir/'out').mkdir(exist_ok=True); self.p.package(a); z = zipfile.ZipFile(a.out) if vpk else None
+        if z: self.addCleanup(z.close)
+        return z, a.data_folder
     def test_integral(self):
-        z, _ = self.package(False); names = set(z.namelist())
+        z, _ = self.package(); names = set(z.namelist())
         for n in (*self.p.DATA_FILES, 'StreamingAssets/Video/intro.mp4', 'DLC/note.txt', 'StreamingAssets/DLC/note.txt'): self.assertIn(f'data/{n}', names)
         self.assertIn(b'data app0:/data\n', z.read('radical-game.txt')); self.assertFalse((self.dir/'out/blasphemous_vita').exists())
+    def folder(self, folder):
+        for n in (*self.p.DATA_FILES, 'StreamingAssets/Video/intro.mp4'): self.assertEqual((folder/n).read_bytes(), n.encode())
+        for n in ('DLC/note.txt', 'StreamingAssets/DLC/note.txt', 'cg/cg-programs.txt', 'typetrees/6000.3.23f1.bin'): self.assertTrue((folder/n).is_file())
+        self.assertEqual((folder/'game.suprx').read_bytes(), b'SCE\0game.suprx')
     def test_vpk_and_data(self):
         for _ in range(2):  # the second build replaces the first
-            z, folder = self.package(True); names = set(z.namelist())
-            self.assertFalse([n for n in names if n.startswith('data/')]); self.assertIn('eboot.bin', names)
-            self.assertIn(b'data ux0:data/blasphemous_vita\n', z.read('radical-game.txt')); self.assertIn(b'platform WindowsPlayer', z.read('radical-game.txt'))
-            for n in (*self.p.DATA_FILES, 'StreamingAssets/Video/intro.mp4'): self.assertEqual((folder/n).read_bytes(), n.encode())
-            for n in ('DLC/note.txt', 'StreamingAssets/DLC/note.txt'): self.assertTrue((folder/n).is_file())
-            self.assertEqual(sorted(p.name for p in (self.dir/'out').iterdir()), ['blasphemous.vpk', 'blasphemous_vita'])
+            z, folder = self.package(card=True); names = set(z.namelist())
+            self.assertFalse([n for n in names if n.startswith(('data/', 'cg/', 'typetrees/'))]); self.assertEqual(z.read('eboot.bin'), b'SCE\0engine.bin'); self.assertEqual(len(names), len(z.namelist()))
+            said = z.read('radical-game.txt').decode(); self.assertNotIn('app0:', said); self.assertIn('platform WindowsPlayer\n', said)
+            for l in ('data ux0:data/blasphemous_vita', 'cg_programs ux0:data/blasphemous_vita/cg/cg-programs.txt', 'schemas ux0:data/blasphemous_vita/typetrees'): self.assertIn(l + '\n', said)
+            self.folder(folder); self.assertEqual(sorted(p.name for p in (self.dir/'out').iterdir()), ['blasphemous.vpk', 'blasphemous_vita'])
             z.close()
+    def test_data_only(self):
+        (self.dir/'build/radical_vita_game.vpk').unlink(); (self.dir/'build/engine.bin').unlink(); (self.dir/'build/engine.sfo').unlink()  # not made then
+        for _ in range(2): self.folder(self.package(vpk=False, card=True)[1])
+        self.assertEqual([p.name for p in (self.dir/'out').iterdir()], ['blasphemous_vita'])
+        (self.dir/'build/game.suprx').write_bytes(b'')
+        with self.assertRaises(self.p.Failed): self.package(vpk=False, card=True)
+        self.folder(self.dir/'out/blasphemous_vita')  # a failed build leaves the earlier one
     def test_package_needs_the_folders_the_game_would_make(self):
         """The installed package is read-only on the console: a missing DLC folder is a black screen after the title."""
-        z, _ = self.package(False); z.close()
+        z, _ = self.package(); z.close()
         self.assertEqual({n.rsplit('/', 1)[0] for n in self.p.MADE_BY_GAME}, {'data/DLC', 'data/StreamingAssets/DLC'})
         for lost in self.p.MADE_BY_GAME:
             f = io.BytesIO()
@@ -396,6 +425,23 @@ class Package(unittest.TestCase):
                 for i in src.infolist():
                     if i.filename != lost: dst.writestr(i.filename, src.read(i))
             self.assertRaises(self.p.Failed, self.p.check, f)
+
+
+class Split(unittest.TestCase):
+    """port/split.py: the two halves of the program agree on what they give each other."""
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'port')); import split; self.s = split
+    def test_lists(self):
+        l = self.s.lists()
+        for names in l.values(): self.assertEqual(names, sorted(set(names)))
+        self.assertFalse(set(l['imports']) & set(l['exports'])); self.assertIn(self.s.THREAD, l['exports']); self.assertIn('GC_set_abort_func', l['exports']); self.assertIn('malloc', l['imports'])
+    def test_tables(self):
+        self.assertEqual(self.s._table(['b', 'a'], 't').split('t:\n')[-1].split(), ['.word', 'b', '.word', 'a'])
+        s = self.s._stubs(['b', 'a'], 't'); self.assertLess(s.index('b:\n movw ip,#:lower16:(t+0)'), s.index('a:\n movw ip,#:lower16:(t+4)')); self.assertIn('t: .space 8\n', s); self.assertIn('t_count: .word 2\n', s)
+    def test_abi_changes_with_the_headers_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Path(d)/'runtime/a.h'; h.parent.mkdir(); h.write_bytes(b'int a;\n'); one = self.s.abi(Path(d)); (h.parent/'a.cpp').write_text('x'); self.assertEqual(self.s.abi(Path(d)), one)
+            h.write_bytes(b'int a;\r\n'); self.assertEqual(self.s.abi(Path(d)), one); h.write_bytes(b'long a;\n'); self.assertNotEqual(self.s.abi(Path(d)), one)
 
 
 if __name__ == '__main__': unittest.main()

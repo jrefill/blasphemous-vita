@@ -21,15 +21,17 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("gui", help="open the patcher window (the default with no command)")
-    build = commands.add_parser("build", help="build the VPK")
+    build = commands.add_parser("build", help="build the package")
     build.add_argument("--game", type=Path, required=True, help="the folder with Blasphemous.exe")
-    build.add_argument("--output", type=Path, help="VPK file to write (default: blasphemous.vpk in the current folder)")
-    build.add_argument("--with-data-folder", action="store_true",
-                       help="small VPK + data folder: write the game data to a blasphemous_vita folder beside the VPK, to copy into ux0:data/ (default: all in the VPK)")
+    build.add_argument("--output", type=Path, help="VPK file to write (default: blasphemous.vpk in the current folder); with --data-only, the folder to write in")
+    kinds = build.add_mutually_exclusive_group()
+    kinds.add_argument("--with-data-folder", action="store_true",
+                       help="small VPK + data folder: the game goes to a blasphemous_vita folder beside the VPK, to copy into ux0:data/ (default: all in the VPK)")
+    kinds.add_argument("--data-only", action="store_true", help="only that folder, when the small VPK is installed already")
     build.add_argument("--work", type=Path, help="work folder; a short path without spaces, on a drive with 13 GB free")
     build.add_argument("--jobs", type=int, default=0, help="compilers to run at once (default: by memory and processors)")
     build.add_argument("--keep-work", action="store_true", help="keep the work folder (tools, converted data) when done")
-    build.add_argument("--with-saves", action="store_true", help="also convert the PC game's saves, to a Savegames folder beside the VPK")
+    build.add_argument("--with-saves", action="store_true", help="also convert the PC game's saves, to a Savegames folder beside the package")
     build.add_argument("--saves-from", type=Path, metavar="FOLDER", help="the same, from this folder instead of the installed game's")
     saves = commands.add_parser("saves", help="only convert the PC game's saves for the Vita, without building anything")
     saves.add_argument("source", nargs="?", type=Path, help="a folder with savegame_N.save files, or one above it (default: the installed game's)")
@@ -82,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         from .gui import run
         return run()
     from . import saves as pc_saves
-    from .build import Game, build_vpk, default_jobs, default_output, default_work, free_gb
+    from .build import DATA, ONE, SPLIT, Game, build_vpk, default_jobs, default_output, default_work, free_gb
     try:
         if args.command == "self-check":
             result = self_check()
@@ -99,7 +101,8 @@ def main(argv: list[str] | None = None) -> int:
                           "work": str(work), "work_free_gb": round(free_gb(work)), "jobs": default_jobs()}
             else:
                 saves = _saves(args.saves_from, game) if args.with_saves or args.saves_from else None
-                result = build_vpk(game, args.output or default_output(game), args.work or default_work(game), split=args.with_data_folder,
+                result = build_vpk(game, args.output or (default_output(game).parent if args.data_only else default_output(game)), args.work or default_work(game),
+                                   kind=DATA if args.data_only else SPLIT if args.with_data_folder else ONE,
                                    jobs=args.jobs, keep=args.keep_work, saves=saves,
                                    progress=_console_progress(), log=lambda line: print(line, file=sys.stderr, flush=True))
         print(json.dumps(result, indent=2, sort_keys=True))

@@ -1,5 +1,5 @@
 """Blasphemous -> PS Vita patcher: turns the player's own PC copy into a VPK."""
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 
 class PatcherError(Exception):

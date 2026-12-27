@@ -325,6 +325,7 @@ The ones that took longest, because the symptom pointed somewhere else.
 | Boss attacks sound too early | Parameter-sheet start times dropped (section 9) | Export start and length |
 | A prayer fires one orb instead of two, with `ArgumentNullException` | An object cast a ray on the frame it was made, before its `Start` had created the result array. Unity 2017 passes a null array to the engine; Unity 6 throws | `members` rules send the `Physics2D` queries that fill an array to versions that return 0 for null |
 | No sound effects | Pan parameters read wrongly (section 9) | Correct indices for 1.10 |
+| An NPC walks on the spot for ever, input blocked, no dialogue ([issue 1](https://github.com/jrefill/blasphemous-vita/issues/1)) | iTween turns every int in its arguments into a float, so "walk finished" (`iTweenOnComplete(int)`) was sent with a float. Radical found no method that takes one and said nothing | `SendMessage` converts between int and float, as Unity does |
 | Menu dead after a sub-menu | `CanvasGroup` changes were not reported to the UI | Send `OnCanvasGroupChanged` |
 
 ## 16. Debugging and test tools

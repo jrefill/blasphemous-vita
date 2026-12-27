@@ -4833,7 +4833,7 @@ index ce21f158..f46b4dfc 100644
          const Vector2 d = sub(world_a, world_b);
          j->distance = std::max(std::sqrt(d.x * d.x + d.y * d.y), b2_linearSlop);  // Unity's least, 0.005
 diff --git a/runtime/player/player.cpp b/runtime/player/player.cpp
-index c6e00296..493c12f1 100644
+index c6e00296..e7e86122 100644
 --- a/runtime/player/player.cpp
 +++ b/runtime/player/player.cpp
 @@ -1,3 +1,5 @@
@@ -4902,7 +4902,86 @@ index c6e00296..493c12f1 100644
          }
      }
      s_running = false;
-@@ -1580,7 +1597,24 @@ bool find_before(GameObject* a, GameObject* b) {
+@@ -1409,11 +1426,24 @@ struct MessageReceiver {
+     const MethodInfo* method = nullptr;
+     bool with_arg = false;   // pass the value
+     bool value_type = false; // the parameter is a value type: pass the unboxed value
++    enum class Number : uint8_t { AsIs, FloatToInt, IntToFloat } number = Number::AsIs;  // convert the value first
+ };
+ 
++// Unity passes a float to a message that takes an int, and an int to one that takes a float, converted. iTween relies on
++// it: it turns every int among a tween's arguments into a float, the int parameter of its "oncomplete" message included.
++MessageReceiver::Number number_conversion(Il2CppClass* value, Il2CppClass* param) {
++    const auto is = [](Il2CppClass* k, const char* name) {
++        return std::strcmp(il2cpp::il2cpp_class_get_name(k), name) == 0 &&
++               std::strcmp(il2cpp::il2cpp_class_get_namespace(k), "System") == 0;
++    };
++    if (is(value, "Single") && is(param, "Int32")) return MessageReceiver::Number::FloatToInt;
++    if (is(value, "Int32") && is(param, "Single")) return MessageReceiver::Number::IntToFloat;
++    return MessageReceiver::Number::AsIs;
++}
++
+ // The script's method for SendMessage(name, value), by class level from the most derived up to MonoBehaviour, as
+ // Unity looks it up: the first level with a method of that name decides. With a value, a one-parameter method the
+-// value fits, else a parameterless one at that level. A null value means no argument: only a parameterless method;
++// value fits (exactly, else as a converted number), else a parameterless one at that level. A null value means no argument: only a parameterless method;
+ // a one-parameter one is skipped with Unity's error, once per name. Cached per (class, name, the value's class).
+ const MessageReceiver& message_receiver(Il2CppClass* klass, const std::string& name, Il2CppClass* value_class) {
+     using Key = std::tuple<Il2CppClass*, std::string, Il2CppClass*>;
+@@ -1423,6 +1453,7 @@ const MessageReceiver& message_receiver(Il2CppClass* klass, const std::string& n
+     if (it != cache.end()) return it->second;
+     struct Found {
+         const MethodInfo *none = nullptr, *fitting = nullptr;
++        MessageReceiver::Number number = MessageReceiver::Number::AsIs;  // how `fitting` takes the value
+     };
+     std::vector<MessageLevel> levels;
+     std::vector<Found> found;
+@@ -1440,9 +1471,17 @@ const MessageReceiver& message_receiver(Il2CppClass* klass, const std::string& n
+             } else if (argc == 1) {
+                 l.one_parameter = true;
+                 Il2CppClass* p = il2cpp::il2cpp_class_from_type(il2cpp::il2cpp_method_get_param(m, 0));
+-                if (value_class && p && !f.fitting && managed::is_subclass(value_class, p)) {
++                const bool want_exact = !f.fitting || f.number != MessageReceiver::Number::AsIs;  // still looking for one
++                if (value_class && p && want_exact && managed::is_subclass(value_class, p)) {
+                     l.one_parameter_fits = true;
+                     f.fitting = m;
++                    f.number = MessageReceiver::Number::AsIs;
++                } else if (value_class && p && !f.fitting) {
++                    f.number = number_conversion(value_class, p);
++                    if (f.number != MessageReceiver::Number::AsIs) {
++                        l.one_parameter_fits = true;
++                        f.fitting = m;
++                    }
+                 }
+             }
+         }
+@@ -1455,6 +1494,7 @@ const MessageReceiver& message_receiver(Il2CppClass* klass, const std::string& n
+     if (pick == MessagePick::WithValue) {
+         r.method = found[size_t(level)].fitting;
+         r.with_arg = true;
++        r.number = found[size_t(level)].number;
+         r.value_type = il2cpp::il2cpp_class_is_valuetype(
+             il2cpp::il2cpp_class_from_type(il2cpp::il2cpp_method_get_param(r.method, 0)));
+     } else if (pick == MessagePick::Parameterless) {
+@@ -1506,6 +1546,17 @@ bool send_message(GameObject* go, const std::string& name, Il2CppObject* value,
+             if (!r.method) continue;
+             received = true;
+             void* args[1] = {r.value_type ? il2cpp::il2cpp_object_unbox(value) : value};
++            int32_t as_int = 0;
++            float as_float = 0.0f;
++            if (r.with_arg && r.number == MessageReceiver::Number::FloatToInt) {
++                const float f = *static_cast<const float*>(args[0]);
++                // Out of int's range (NaN too) the cast is undefined in C++: int.MinValue, as x86 gives.
++                as_int = f >= -2147483648.0f && f < 2147483648.0f ? int32_t(f) : INT32_MIN;
++                args[0] = &as_int;
++            } else if (r.with_arg && r.number == MessageReceiver::Number::IntToFloat) {
++                as_float = float(*static_cast<const int32_t*>(args[0]));
++                args[0] = &as_float;
++            }
+             struct PhaseGuard {
+                 std::string saved = icalls::current_phase();
+                 ~PhaseGuard() { icalls::set_phase(saved); }
+@@ -1580,7 +1631,24 @@ bool find_before(GameObject* a, GameObject* b) {
  }
  }  // namespace
  
@@ -4927,7 +5006,7 @@ index c6e00296..493c12f1 100644
      const bool rooted = !path.empty() && path[0] == '/';
      if (rooted) path.remove_prefix(1);
      const size_t slash = path.rfind('/');
-@@ -1602,7 +1636,17 @@ GameObject* find_game_object(std::string_view path) {
+@@ -1602,7 +1670,17 @@ GameObject* find_game_object(std::string_view path) {
      return best;
  }
  
@@ -4945,7 +5024,7 @@ index c6e00296..493c12f1 100644
      std::vector<GameObject*> out;
      const int32_t want = find_tag_id(tag);
      if (want < 0) return out;
-@@ -1620,15 +1664,28 @@ std::vector<GameObject*> game_objects_with_tag(const std::string& tag) {
+@@ -1620,15 +1698,28 @@ std::vector<GameObject*> game_objects_with_tag(const std::string& tag) {
      return out;
  }
  
@@ -4975,7 +5054,7 @@ index c6e00296..493c12f1 100644
          }
      }
      return best;
-@@ -1930,9 +1987,11 @@ void deliver_hierarchy_message(const std::vector<int32_t>& ids,
+@@ -1930,9 +2021,11 @@ void deliver_hierarchy_message(const std::vector<int32_t>& ids,
      for (int32_t id : ids) {
          MonoBehaviour* mb = live_mono_behaviour(id);
          // Like SendMessage: disabled scripts get it too, scripts on inactive objects don't.
@@ -4989,7 +5068,7 @@ index c6e00296..493c12f1 100644
          if constexpr (kObserved) detail::g_hierarchy_observer(id, message);
          Il2CppClass* klass = mb->managed_class.load(std::memory_order_acquire);
          if (!klass) continue;
-@@ -1942,11 +2001,24 @@ void deliver_hierarchy_message(const std::vector<int32_t>& ids,
+@@ -1942,11 +2035,24 @@ void deliver_hierarchy_message(const std::vector<int32_t>& ids,
          send(mb, entry.method, message);
      }
  }
@@ -5015,7 +5094,7 @@ index c6e00296..493c12f1 100644
      HierarchyIdScratchScope scratch;
      if (detail::g_hierarchy_observer) collect_hierarchy_mb_ids<true>(root, map, message, scratch.ids);
      else collect_hierarchy_mb_ids<false>(root, map, message, scratch.ids);
-@@ -1973,6 +2045,7 @@ void apply_settings() {
+@@ -1973,6 +2079,7 @@ void apply_settings() {
      state.screen_height = s.default_screen_height;
      state.company_name = s.company_name;
      state.product_name = s.product_name;
@@ -5023,7 +5102,7 @@ index c6e00296..493c12f1 100644
  }
  
  double State::realtime_since_startup() const { return timing::realtime_since_startup(); }
-@@ -2719,7 +2792,7 @@ void collect_active_changing_hierarchy(GameObject* node, bool in_active_branch,
+@@ -2719,7 +2826,7 @@ void collect_active_changing_hierarchy(GameObject* node, bool in_active_branch,
  #endif
              } else if (cid == ClassID::PlayableDirector) {
                  has_directors = true;
@@ -5032,7 +5111,7 @@ index c6e00296..493c12f1 100644
                  has_physics2d = true;
              }
          }
-@@ -3414,7 +3487,7 @@ Object* instantiate(Object* original, Transform* parent, bool world_position_sta
+@@ -3414,7 +3521,7 @@ Object* instantiate(Object* original, Transform* parent, bool world_position_sta
                  continue;
              }
  #endif
@@ -5041,7 +5120,7 @@ index c6e00296..493c12f1 100644
                  auto* j = static_cast<physics2d::Joint2D*>(c);
                  j->connected_body_id = remap_instance_id(j->connected_body_id, &clone_map);
                  j->changed();
-@@ -3665,6 +3738,14 @@ void for_each_native_ref(Object* o, F&& f) {
+@@ -3665,6 +3772,14 @@ void for_each_native_ref(Object* o, F&& f) {
          case ClassID::Font:
              static_cast<text::Font*>(o)->for_each_ref(by_id);
              break;
@@ -5056,7 +5135,7 @@ index c6e00296..493c12f1 100644
          case ClassID::SpriteRenderer: {
              auto* sr = static_cast<render::SpriteRenderer*>(o);
              renderer_refs(sr);
-@@ -4329,6 +4410,10 @@ uint32_t source_ref_mask(ClassID id, bool component) {
+@@ -4329,6 +4444,10 @@ uint32_t source_ref_mask(ClassID id, bool component) {
          case ClassID::MeshCollider:
          case ClassID::MeshFilter:
              return mask | kRefMesh;
@@ -5067,7 +5146,7 @@ index c6e00296..493c12f1 100644
          case ClassID::ParticleSystem:
              return mask | kRefTransform | kRefSprite | kRefComponent | kRefTexture;
          case ClassID::AnimatorController:
-@@ -4542,6 +4627,11 @@ int run(const Options& options) {
+@@ -4542,6 +4661,11 @@ int run(const Options& options) {
          return 1;
      }
  
@@ -5079,7 +5158,7 @@ index c6e00296..493c12f1 100644
      // Scene load: every object is created first, then Awake and OnEnable per script.
      icalls::set_phase("scene load");
      std::vector<MonoBehaviour*> scene_scripts;
-@@ -4603,6 +4693,7 @@ int run(const Options& options) {
+@@ -4603,6 +4727,7 @@ int run(const Options& options) {
          report::write(options.report_path);
          return rc;
      }
@@ -5087,7 +5166,7 @@ index c6e00296..493c12f1 100644
      std::vector<int32_t> scene_script_ids;
      scene_script_ids.reserve(scene_scripts.size());
      for (MonoBehaviour* mb : scene_scripts) scene_script_ids.push_back(mb->instance_id);
-@@ -4613,6 +4704,7 @@ int run(const Options& options) {
+@@ -4613,6 +4738,7 @@ int run(const Options& options) {
          profile::Scope timed(profile::counter("player: Awake and OnEnable"));
          for (int32_t id : scene_script_ids) {
              if (MonoBehaviour* mb = live_mono_behaviour(id)) awake_and_enable(mb);
@@ -5095,7 +5174,7 @@ index c6e00296..493c12f1 100644
          }
      }
      if (initial_scene_handle > 0) fire_scene_loaded_event(initial_scene_handle, 0);
-@@ -4624,6 +4716,7 @@ int run(const Options& options) {
+@@ -4624,6 +4750,7 @@ int run(const Options& options) {
      render::prewarm_scene_textures(initial_scene_handle, &initial_scene_gos, &initial_scene_standalone);
      if (const SceneRecord* rec = initial_scene_handle > 0 ? find_scene(initial_scene_handle) : nullptr)
          first_use::scene_load_end(initial_scene_handle, rec->name);
@@ -5103,7 +5182,7 @@ index c6e00296..493c12f1 100644
      g_post_start_shader_warmup = true;
      queue_post_start_prewarm(initial_scene_handle, initial_scene_gos);
      probe_progress("after scene Awake/OnEnable");
-@@ -4691,7 +4784,10 @@ int run(const Options& options) {
+@@ -4691,7 +4818,10 @@ int run(const Options& options) {
                  }
              }
          }
@@ -5115,7 +5194,7 @@ index c6e00296..493c12f1 100644
          {
              static profile::Counter* const focus = profile::counter("player: focus");
              profile::Scope timed(focus);
-@@ -4788,6 +4884,7 @@ int run(const Options& options) {
+@@ -4788,6 +4918,7 @@ int run(const Options& options) {
                  std::optional<profile::Scope> sc;
                  if (c_directors) sc.emplace(c_directors);
                  update_directors(where);
@@ -5123,7 +5202,7 @@ index c6e00296..493c12f1 100644
              }
  #ifdef RADICAL_NAVMESH
              player_loop::run_to(player_loop::Native::AIUpdatePostScript);
-@@ -4819,6 +4916,7 @@ int run(const Options& options) {
+@@ -4819,6 +4950,7 @@ int run(const Options& options) {
              player_loop::run_to(player_loop::Native::ScriptRunDelayedDynamicFrameRateLate);
              if (!g_pending_starts.empty()) run_pending_starts(where + " late");
              render::update_trails();
@@ -5131,7 +5210,7 @@ index c6e00296..493c12f1 100644
          }
          {
              static profile::Counter* const destroys = profile::counter("player: pending destroys");
-@@ -4826,6 +4924,8 @@ int run(const Options& options) {
+@@ -4826,6 +4958,8 @@ int run(const Options& options) {
              flush_pending_destroys();
          }
          state_hash::frame_end(frame);  // RADICAL_STATE_HASH only: the frame's simulated state, before rendering
@@ -5140,7 +5219,7 @@ index c6e00296..493c12f1 100644
          {
              profile::Scope timed(rendering);
              player_loop::run_to(player_loop::Native::FinishFrameRendering);
-@@ -4858,6 +4958,10 @@ int run(const Options& options) {
+@@ -4858,6 +4992,10 @@ int run(const Options& options) {
          }
          gc::frame_slice();  // the incremental GC's slice between frames, in the frame's work (scripting/gc.h)
          stats::trim();  // part of the frame's work: it may wait for the GPU
@@ -7128,6 +7207,89 @@ index f6b53fc4..ec1fccde 100644
      // The cap applies only once; a subsequent slow frame reports its real unscaled delta.
      std::this_thread::sleep_for(std::chrono::milliseconds(80));
      player::timing::begin_frame(frame++);
+diff --git a/tests/player/send_message_test.cpp b/tests/player/send_message_test.cpp
+index 667fc8cb..33fc8017 100644
+--- a/tests/player/send_message_test.cpp
++++ b/tests/player/send_message_test.cpp
+@@ -258,6 +258,78 @@ int main() {
+         direct("GameObject", root_go, "BroadcastMessage", {"Root", "Mid", "Leaf"});
+         direct("Component", root_t, "BroadcastMessage", {"Root", "Mid", "Leaf"});
+ 
++        // Numbers: a float reaches a message that takes an int and the other way round, converted; an overload that takes
++        // the value as it is goes first; other types still don't fit. (iTween sends its int "oncompleteparams" as a float.)
++        {
++            struct Number {
++                FakeClass* klass;
++                union { int32_t i; float f; };
++            };
++            static FakeClass int_cls{"Int32", {}}, float_cls{"Single", {}}, bool_cls{"Boolean", {}};
++            static FakeClass takes_int{"TakesInt", {{"OnNumber", nullptr}}}, takes_float{"TakesFloat", {{"OnNumber", nullptr}}};
++            static FakeClass takes_both{"TakesBoth", {{"OnNumber", nullptr}, {"OnNumber", nullptr}}};  // (int), then (float)
++            static int got_int = 0, got_float = 0;
++            static int32_t last_int = 0;
++            static float last_float = 0;
++            for (FakeClass* k : {&takes_int, &takes_float, &takes_both})
++                for (auto& method : k->methods) method.klass = reinterpret_cast<Il2CppClass*>(k);
++            const auto takes_float_param = [](const MethodInfo* m) {
++                auto* f = reinterpret_cast<const FakeMethod*>(m);
++                return f == &takes_float.methods[0] || f == &takes_both.methods[1];
++            };
++            static bool (*const float_param)(const MethodInfo*) = takes_float_param;
++            const auto old_count = il2cpp::il2cpp_method_get_param_count;
++            const auto old_param = il2cpp::il2cpp_method_get_param;
++            const auto old_from = il2cpp::il2cpp_class_from_type;
++            const auto old_value = il2cpp::il2cpp_class_is_valuetype;
++            const auto old_unbox = il2cpp::il2cpp_object_unbox;
++            const auto old_ns = il2cpp::il2cpp_class_get_namespace;
++            const auto old_subclass = il2cpp::il2cpp_class_is_subclass_of;
++            const auto old_invoke = il2cpp::il2cpp_runtime_invoke;
++            il2cpp::il2cpp_method_get_param_count = [](const MethodInfo*) -> uint32_t { return 1; };
++            il2cpp::il2cpp_method_get_param = [](const MethodInfo* m, uint32_t) {
++                return reinterpret_cast<const Il2CppType*>(float_param(m) ? &float_cls : &int_cls);
++            };
++            il2cpp::il2cpp_class_from_type = [](const Il2CppType* t) {
++                return reinterpret_cast<Il2CppClass*>(const_cast<Il2CppType*>(t));
++            };
++            il2cpp::il2cpp_class_is_valuetype = [](const Il2CppClass*) { return true; };
++            il2cpp::il2cpp_object_unbox = [](Il2CppObject* o) -> void* { return &reinterpret_cast<Number*>(o)->i; };
++            il2cpp::il2cpp_class_get_namespace = [](Il2CppClass*) -> const char* { return "System"; };
++            il2cpp::il2cpp_class_is_subclass_of = [](Il2CppClass*, Il2CppClass*, bool) { return false; };
++            il2cpp::il2cpp_runtime_invoke = [](const MethodInfo* m, void*, void** args, Il2CppException** exc) -> Il2CppObject* {
++                if (exc) *exc = nullptr;
++                if (float_param(m)) got_float++, last_float = *static_cast<float*>(args[0]);
++                else got_int++, last_int = *static_cast<int32_t*>(args[0]);
++                return nullptr;
++            };
++            GameObject* to_int = make_node("ToInt", &takes_int).first;
++            GameObject* to_float = make_node("ToFloat", &takes_float).first;
++            GameObject* to_both = make_node("ToBoth", &takes_both).first;
++            Number seven{&float_cls, {}}, minus{&float_cls, {}}, huge{&float_cls, {}}, three{&int_cls, {}}, yes{&bool_cls, {}};
++            seven.f = 7.0f; minus.f = -2.75f; huge.f = 1e30f; three.i = 3; yes.i = 1;
++            const auto send = [](GameObject* to, Number& n) {
++                got_int = got_float = 0;
++                return player::send_message(to, "OnNumber", reinterpret_cast<Il2CppObject*>(&n), 1);
++            };
++            expect(send(to_int, seven) && got_int == 1 && last_int == 7, "a float reaches a method that takes an int");
++            expect(send(to_int, minus) && last_int == -2, "its fraction is dropped");
++            expect(send(to_int, huge) && last_int == INT32_MIN, "a float no int can hold");
++            expect(send(to_float, three) && got_float == 1 && last_float == 3.0f, "an int reaches a method that takes a float");
++            expect(send(to_int, three) && last_int == 3, "an int reaches a method that takes an int as it is");
++            expect(send(to_both, seven) && got_float == 1 && got_int == 0 && last_float == 7.0f,
++                   "the overload that takes the value as it is goes before one that needs it converted");
++            expect(!send(to_int, yes) && got_int == 0, "a bool isn't converted");
++            il2cpp::il2cpp_method_get_param_count = old_count;
++            il2cpp::il2cpp_method_get_param = old_param;
++            il2cpp::il2cpp_class_from_type = old_from;
++            il2cpp::il2cpp_class_is_valuetype = old_value;
++            il2cpp::il2cpp_object_unbox = old_unbox;
++            il2cpp::il2cpp_class_get_namespace = old_ns;
++            il2cpp::il2cpp_class_is_subclass_of = old_subclass;
++            il2cpp::il2cpp_runtime_invoke = old_invoke;
++        }
++
+         g_reparent_on_ping = leaf_t;
+         g_calls.clear();
+         auto send_up = reinterpret_cast<void (*)(intptr_t, managed::ManagedSpanWrapper*, Il2CppObject*, int32_t)>(
 diff --git a/tests/player/timing_test.cpp b/tests/player/timing_test.cpp
 index 2ddcd024..2957b2c4 100644
 --- a/tests/player/timing_test.cpp

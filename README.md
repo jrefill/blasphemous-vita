@@ -152,6 +152,8 @@ options.
 | Start | Inventory |
 | Select | Pause |
 
+With a wireless controller (PS TV, or a plugin on a handheld) L2 and R2 are the controller's own.
+
 ## For developers (or sloppers)
 
 - **[docs/FOR_DEVELOPERS.md](docs/FOR_DEVELOPERS.md)**: everything useful we learned, for porting other Unity games with Radical.

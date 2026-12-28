@@ -3979,7 +3979,7 @@ index e039a46e..cbdf6699 100644
      if (found) *found = it != g_axis_index.end();
      int number = 0, axis = 0;
 diff --git a/runtime/input/input_vita.cpp b/runtime/input/input_vita.cpp
-index 4820732c..4269dc34 100644
+index 4820732c..93335855 100644
 --- a/runtime/input/input_vita.cpp
 +++ b/runtime/input/input_vita.cpp
 @@ -10,6 +10,19 @@
@@ -3997,7 +3997,7 @@ index 4820732c..4269dc34 100644
 +//                       7 Menu (Start); axes 0, 1 left stick, 2 triggers (LT +, RT -), 3, 4 right stick, 5, 6 the
 +//                       D-pad, 8 LT, 9 RT
 +// The Vita has no L2/R2 (LT/RT): with ds4 and xbox, a touch on the top third of the rear panel holds L2 (left half)
-+// or R2 (right half).
++// or R2 (right half). A wireless controller (PS TV, or a plugin on a handheld) has real ones: see read_shoulders.
 +//
  // The rear panel (SCE_TOUCH_PORT_BACK, when available — absent on PSTV) is tracked separately in
  // normalized [0, 1] coordinates (origin bottom-left: x=0 left, y=0 bottom) and exposed through
@@ -4011,7 +4011,7 @@ index 4820732c..4269dc34 100644
  #include <vector>
  
  #include "core/log.h"
-@@ -40,12 +55,54 @@ std::vector<Contact> g_contacts;       // the front panel's contacts at the prev
+@@ -40,12 +55,76 @@ std::vector<Contact> g_contacts;       // the front panel's contacts at the prev
  std::vector<Contact> g_back_contacts;  // the rear panel's contacts at the previous poll
  
  // A stick byte (0..255, 128 centre) to -1..1 with a small dead zone the hardware needs.
@@ -4064,10 +4064,32 @@ index 4820732c..4269dc34 100644
 +        RWARN("input", "RADICAL_VITA_PAD=%s is not vita, ds4 or xbox: the pad is 'PS Vita'", v.c_str());
 +}
 +
++// The shoulder buttons of the pad that plays. sceCtrlPeekBufferPositive gives the buttons a handheld has: a wireless
++// controller's L1 and R1 are its L and R, and L2 and R2 are missing. The "2" call tells the four apart, L and R being
++// L1 and R1 there. The first wireless controller is port 1, which port 0 mirrors; a handheld without one has no port 1.
++struct Shoulders {
++    bool l1, r1, l2, r2;
++};
++Shoulders read_shoulders(unsigned buttons) {
++    Shoulders s{(buttons & SCE_CTRL_LTRIGGER) != 0, (buttons & SCE_CTRL_RTRIGGER) != 0, false, false};
++    SceCtrlData ext{};
++    if (sceCtrlPeekBufferPositive2(1, &ext, 1) < 0) {
++        ext = {};
++        if (sceCtrlPeekBufferPositive2(0, &ext, 1) < 0) return s;
++    }
++    const bool l1 = (ext.buttons & SCE_CTRL_L1) != 0, r1 = (ext.buttons & SCE_CTRL_R1) != 0;
++    s.l2 = (ext.buttons & SCE_CTRL_L2) != 0;
++    s.r2 = (ext.buttons & SCE_CTRL_R2) != 0;
++    // In case a pad's L2 shows up as L in the plain call too: it is not L1.
++    s.l1 = l1 || (s.l1 && !s.l2);
++    s.r1 = r1 || (s.r1 && !s.r2);
++    return s;
++}
++
  bool valid_panel_bounds(const SceTouchPanelInfo& p) {
      return int(p.maxAaX) > int(p.minAaX) && int(p.maxAaY) > int(p.minAaY);
  }
-@@ -57,7 +114,7 @@ void start_devices() {
+@@ -57,7 +136,7 @@ void start_devices() {
      sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
      sceTouchGetPanelInfo(SCE_TOUCH_PORT_FRONT, &g_panel);
      g_ready = true;
@@ -4076,7 +4098,7 @@ index 4820732c..4269dc34 100644
           int(g_panel.maxAaX) - int(g_panel.minAaX), int(g_panel.maxAaY) - int(g_panel.minAaY));
  
      SceTouchPanelInfo back_info{};
-@@ -88,7 +145,8 @@ void start_devices() {
+@@ -88,7 +167,8 @@ void start_devices() {
  }
  
  void platform_init() {
@@ -4086,7 +4108,7 @@ index 4820732c..4269dc34 100644
      mouse_present(true);
      set_touch_supported(true);
      if (script_active()) {
-@@ -102,35 +160,86 @@ void platform_init() {
+@@ -102,35 +182,96 @@ void platform_init() {
          // the PC's pads do, or each poll would put the real pad's state over the script's buttons and axes. Joystick 1
          // keeps its name and the layout (the script uses it as it is), so the game sees the PS Vita's pad, which the
          // script plays.
@@ -4124,10 +4146,16 @@ index 4820732c..4269dc34 100644
 -        joystick_axis(1, 4, stick(pad.ry));
 -        joystick_axis(1, 5, float((pad.buttons & SCE_CTRL_RIGHT) != 0) - float((pad.buttons & SCE_CTRL_LEFT) != 0));
 -        joystick_axis(1, 6, float((pad.buttons & SCE_CTRL_UP) != 0) - float((pad.buttons & SCE_CTRL_DOWN) != 0));
++        const Shoulders sh = read_shoulders(pad.buttons);
++        const bool l2 = sh.l2 || g_rear_l2, r2 = sh.r2 || g_rear_r2;
 +        if (!g_rear_armed && (pad.buttons & kRealButtons) != 0) g_rear_armed = true;
 +        if (g_trace_input) {
 +            static unsigned s_buttons = 0;
-+            static int s_sticks = 0;
++            static int s_sticks = 0, s_shoulders = 0;
++            const int shoulders = sh.l1 | sh.r1 << 1 | sh.l2 << 2 | sh.r2 << 3;
++            if (shoulders != s_shoulders)
++                RLOG("input", "poll %d: L1 %d, R1 %d, L2 %d, R2 %d", s_polls, sh.l1, sh.r1, sh.l2, sh.r2);
++            s_shoulders = shoulders;
 +            const auto zone = [](uint8_t v) { const float f = stick(v); return f < 0 ? 1 : f > 0 ? 2 : 0; };
 +            const int sticks = zone(pad.lx) | zone(pad.ly) << 2 | zone(pad.rx) << 4 | zone(pad.ry) << 6;
 +            if (pad.buttons != s_buttons || sticks != s_sticks)
@@ -4142,26 +4170,30 @@ index 4820732c..4269dc34 100644
 +        if (g_pad == Pad::Ds4) {
 +            static const std::pair<unsigned, int> buttons[] = {
 +                {SCE_CTRL_SQUARE, 0}, {SCE_CTRL_CROSS, 1}, {SCE_CTRL_CIRCLE, 2}, {SCE_CTRL_TRIANGLE, 3},
-+                {SCE_CTRL_LTRIGGER, 4}, {SCE_CTRL_RTRIGGER, 5}, {SCE_CTRL_SELECT, 8}, {SCE_CTRL_START, 9},
++                {SCE_CTRL_SELECT, 8}, {SCE_CTRL_START, 9},
 +            };
 +            for (auto& b : buttons) joystick_button(g_slot, b.second, on(b.first));
-+            joystick_button(g_slot, 6, g_rear_l2);
-+            joystick_button(g_slot, 7, g_rear_r2);
++            joystick_button(g_slot, 4, sh.l1);
++            joystick_button(g_slot, 5, sh.r1);
++            joystick_button(g_slot, 6, l2);
++            joystick_button(g_slot, 7, r2);
 +            joystick_axis(g_slot, 0, stick(pad.lx));
 +            joystick_axis(g_slot, 1, stick(pad.ly));
 +            joystick_axis(g_slot, 2, stick(pad.rx));
-+            joystick_axis(g_slot, 3, g_rear_l2 ? 1.0f : -1.0f);
-+            joystick_axis(g_slot, 4, g_rear_r2 ? 1.0f : -1.0f);
++            joystick_axis(g_slot, 3, l2 ? 1.0f : -1.0f);
++            joystick_axis(g_slot, 4, r2 ? 1.0f : -1.0f);
 +            joystick_axis(g_slot, 5, stick(pad.ry));
 +            joystick_axis(g_slot, 6, dx);
 +            joystick_axis(g_slot, 7, dy);
 +        } else if (g_pad == Pad::Xbox) {
 +            static const std::pair<unsigned, int> buttons[] = {
 +                {SCE_CTRL_CROSS, 0}, {SCE_CTRL_CIRCLE, 1}, {SCE_CTRL_SQUARE, 2}, {SCE_CTRL_TRIANGLE, 3},
-+                {SCE_CTRL_LTRIGGER, 4}, {SCE_CTRL_RTRIGGER, 5}, {SCE_CTRL_SELECT, 6}, {SCE_CTRL_START, 7},
++                {SCE_CTRL_SELECT, 6}, {SCE_CTRL_START, 7},
 +            };
 +            for (auto& b : buttons) joystick_button(g_slot, b.second, on(b.first));
-+            const float lt = g_rear_l2 ? 1.0f : 0.0f, rt = g_rear_r2 ? 1.0f : 0.0f;
++            joystick_button(g_slot, 4, sh.l1);
++            joystick_button(g_slot, 5, sh.r1);
++            const float lt = l2 ? 1.0f : 0.0f, rt = r2 ? 1.0f : 0.0f;
 +            joystick_axis(g_slot, 0, stick(pad.lx));
 +            joystick_axis(g_slot, 1, stick(pad.ly));
 +            joystick_axis(g_slot, 2, lt - rt);
@@ -4188,7 +4220,7 @@ index 4820732c..4269dc34 100644
      }
      SceTouchData touch{};
      if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) >= 0) {
-@@ -154,6 +263,10 @@ void platform_poll(int) {
+@@ -154,6 +295,10 @@ void platform_poll(int) {
              if (!still) touch_contact(c.id, false, c.x, c.y);
          }
          for (const Contact& c : now) touch_contact(c.id, true, c.x, c.y);
@@ -4199,7 +4231,7 @@ index 4820732c..4269dc34 100644
          g_contacts = std::move(now);
      }
      if (g_back_ready) {
-@@ -178,6 +291,37 @@ void platform_poll(int) {
+@@ -178,6 +323,37 @@ void platform_poll(int) {
                      if (!still) back_touch_contact(c.id, false, c.x, c.y);
                  }
                  for (const Contact& c : now) back_touch_contact(c.id, true, c.x, c.y);

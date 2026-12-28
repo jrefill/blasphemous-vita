@@ -62,7 +62,8 @@ Controls (the game's defaults; you can change them in its options)
 
   L2 and R2 are the top left and top right corners of the rear touch panel.
   Put a finger down in the corner; it counts as held until you lift it. They
-  do nothing until you have pressed a real button once.
+  do nothing until you have pressed a real button once. On a wireless
+  controller (PS TV) they are the controller's own L2 and R2.
 
 Command line (same program):
   BlasphemousVitaPatcher build --game "<game folder>" [--with-saves]

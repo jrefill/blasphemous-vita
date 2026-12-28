@@ -265,6 +265,9 @@ The game plays 1920x1080, mostly 60 fps H.264 through Unity's `VideoPlayer`. The
   the game reads.
 - **Rear touch as L2/R2 needs care,** because fingers rest there. A touch must *start* in a top outer corner, it then holds until lifted,
   and it does nothing until a real button was pressed. Otherwise "press any key" skips itself.
+- **A PS TV has no rear panel, and its controller's L2 and R2 are not in `sceCtrlPeekBufferPositive`.** Only the calls ending in 2
+  report them, with L1 and R1 as separate bits. The first wireless controller is port 1; a handheld without one has only port 0, where
+  L and R come back as L1 and R1.
 - **Use a large dead zone.** 20% here, rescaled, for worn sticks.
 
 ## 12. Memory

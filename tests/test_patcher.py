@@ -1,5 +1,5 @@
 """python -m unittest discover tests   (about ten seconds; nothing is downloaded from the internet)"""
-import base64, hashlib, http.server, io, json, os, re, shutil, struct, subprocess, sys, tarfile, tempfile, threading, time, unittest, zipfile
+import base64, hashlib, http.server, io, json, os, re, shutil, ssl, struct, subprocess, sys, tarfile, tempfile, threading, time, unittest, urllib.error, urllib.request, zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -61,6 +61,24 @@ class Downloads(unittest.TestCase):
         i = self.item(sha512=hashlib.sha512(BODY).hexdigest(), size=0); del i['sha256']; self.assertEqual(toolchain.download(i, self.dir, quiet).read_bytes(), BODY)
     def test_offline(self):
         with self.assertRaisesRegex(PatcherError, 'Try again'): toolchain.download(self.item() | {'url': 'http://127.0.0.1:9/file'}, self.dir, quiet)
+    def refuse_certificate(self, error):
+        real, modes = urllib.request.urlopen, []
+        def urlopen(request, timeout, context):
+            modes.append(context.verify_mode)
+            if context.verify_mode == ssl.CERT_REQUIRED: raise urllib.error.URLError(error)
+            return real(request, timeout=timeout, context=context)
+        patch = mock.patch.object(urllib.request, 'urlopen', urlopen); patch.start(); self.addCleanup(patch.stop); return modes
+    def test_bad_certificate_goes_by_hash(self):
+        modes = self.refuse_certificate(ssl.SSLCertVerificationError('certificate has expired'))
+        self.assertEqual(toolchain.download(self.item(), self.dir, quiet).read_bytes(), BODY); self.assertEqual(modes, [ssl.CERT_REQUIRED, ssl.CERT_NONE])
+    def test_bad_certificate_wrong_file_refused(self):
+        self.refuse_certificate(ssl.SSLCertVerificationError('certificate has expired'))
+        with self.assertRaisesRegex(PatcherError, 'hash'): toolchain.download(self.item('/bad'), self.dir, quiet)
+        self.assertEqual(list(self.dir.iterdir()), [])
+    def test_other_ssl_errors_keep_the_check(self):
+        modes = self.refuse_certificate(ssl.SSLError('handshake failure'))
+        with self.assertRaisesRegex(PatcherError, 'Try again'): toolchain.download(self.item(), self.dir, quiet)
+        self.assertEqual(modes, [ssl.CERT_REQUIRED])
     def test_cancel_keeps_part(self):
         def stop(*a): raise Cancelled('Cancelled')
         with self.assertRaises(Cancelled): toolchain.download(self.item(), self.dir, stop)

@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -92,6 +93,20 @@ def _context() -> ssl.SSLContext:
     return context
 
 
+def _open(request: urllib.request.Request):
+    """A PC with old root certificates, a wrong clock or an antivirus that reads HTTPS fails the certificate check.
+    Then the file comes without it: download() takes only a file with the hash written in the patcher."""
+    try:
+        return urllib.request.urlopen(request, timeout=60, context=_context())
+    except urllib.error.URLError as exc:
+        if not isinstance(exc.reason, ssl.SSLCertVerificationError):
+            raise
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return urllib.request.urlopen(request, timeout=60, context=context)
+
+
 def _matches(path: Path, item: dict, progress: Progress | None = None) -> bool:
     """With "start", only the file's first `size` bytes count: the whole file is right too."""
     have = path.stat().st_size if path.is_file() else -1
@@ -121,7 +136,7 @@ def download(item: dict, folder: Path, progress: Progress) -> Path:
         try:
             have = part.stat().st_size if part.is_file() else 0
             request = urllib.request.Request(item["url"], headers={"User-Agent": "vita-patcher"} | ({"Range": f"bytes={have}-{end}"} if have or end else {}))
-            with urllib.request.urlopen(request, timeout=60, context=_context()) as reply:
+            with _open(request) as reply:
                 if have and reply.status != 206:
                     have = 0
                 total = item["size"] if end else have + int(reply.headers.get("Content-Length") or 0)
